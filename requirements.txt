@@ -1,0 +1,4 @@
+# Optional Python checks for the pretrained webcam app (Python 3.12).
+mediapipe==1.2.3
+numpy==2.5.4
+onnxruntime==1.32.0

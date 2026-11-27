@@ -1,0 +1,47 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>Live ISL to text and speech</title>
+<style>
+:root{color-scheme:light dark;--bg:#fff;--fg:#111;--mu:#666;--bd:#ccc;--ac:#2563eb}
+@media(prefers-color-scheme:dark){:root{--bg:#111;--fg:#eee;--mu:#999;--bd:#333}}
+body{margin:0;font:15px system-ui,sans-serif;background:var(--bg);color:var(--fg)}
+main{max-width:1000px;margin:auto;padding:12px;display:grid;gap:12px;grid-template-columns:minmax(0,3fr) minmax(0,2fr)}
+@media(max-width:800px){main{grid-template-columns:1fr}}
+.stage{position:relative;transform:scaleX(-1);background:#000;border-radius:8px;overflow:hidden;aspect-ratio:4/3}
+video,canvas{display:block;width:100%}canvas{position:absolute;inset:0;height:100%}
+video{height:100%;object-fit:fill}
+button,input{font:inherit;padding:6px 10px;border:1px solid var(--bd);border-radius:6px;background:transparent;color:inherit}
+button.on{background:var(--ac);color:#fff;border-color:var(--ac)}
+.row{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:6px 0}
+#out{box-sizing:border-box;width:100%;min-height:120px;font:inherit;font-size:22px;border:1px solid var(--bd);border-radius:8px;padding:8px;resize:vertical;color:inherit;background:var(--bg)}
+#big{font-size:36px;font-weight:700;margin:8px 0;overflow-wrap:anywhere}.mu{color:var(--mu)}
+#vocabulary{max-height:140px;overflow:auto}
+#letter-guide img{display:block;width:min(180px,100%);height:auto;border-radius:6px;margin-top:8px}
+details{margin:12px 0}
+</style></head><body><main>
+<section><div class="stage"><video id="v" playsinline muted></video><canvas id="c"></canvas></div>
+<div class="row"><button id="start">Start camera</button><span id="status" class="mu" role="status">Camera off</span><span id="fps" class="mu"></span></div><div id="tracking" class="mu" role="status"></div></section>
+<section>
+<h1>Live ISL to text and speech</h1>
+<div class="row"><button id="mW" class="on">Live words</button><button id="mL">Fingerspelling</button><button id="mP">Custom phrases</button>
+<label><input type="checkbox" id="sp"> Speak automatically</label></div>
+<div id="word-guide">
+<p class="mu">Keep your face, shoulders and hands in frame. Sign one word at a time and pause briefly. Review the transcript for misreads.</p>
+<div class="row"><button type="button" id="capture-word" disabled>Try one word</button></div>
+<details><summary>Supported words</summary><p id="vocabulary" class="mu">Start the camera to load the vocabulary.</p></details>
+</div>
+<details id="letter-guide" hidden><summary>Check your handshape with ISL A</summary>
+<img src="/references/isl-a.jpg" alt="Two-handed ISL fingerspelling handshape for A" width="331" height="253" loading="lazy">
+<p class="mu">Hold the handshape until the letter appears. Then lower your hands to repeat it.</p>
+</details>
+<div id="big" aria-live="polite"></div><div id="top" class="mu" role="status"></div>
+<div id="word-options" class="row" aria-label="Possible word matches"></div>
+<label for="out">Transcript</label><textarea id="out" spellcheck="false"></textarea>
+<div class="row"><button id="space">Space</button><button id="bs">Backspace</button><button id="clr">Clear</button><button id="say">Speak text</button></div>
+<div id="speech-status" class="mu" role="status"></div>
+<details id="samples" hidden><summary>Record your own samples</summary>
+<div class="row"><input id="lab" placeholder="label: A, Thank you, _idle" size="22"><button id="rec">Record</button></div>
+<div class="row"><button id="train">Train now (my samples)</button><label><input type="checkbox" id="mine" checked> Prefer my samples</label></div>
+<div class="row"><button id="exp">Export JSON</button><label>Import JSON <input type="file" id="imp" accept=".json"></label><button id="clrs">Clear samples</button></div>
+<div class="row"><span id="cnt" class="mu"></span></div>
+<div class="mu">Letters mode: records 40 frames of the handshape you hold. Phrases mode: press Record, wait for "Go", sign, then lower your hands.</div>
+</details></section></main><script type="module" src="/src/main.ts"></script></body></html>
