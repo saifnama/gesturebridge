@@ -1,18 +1,21 @@
-"""OPTIONAL upgrade: train a GRU phrase classifier on the same data as train.py and export ONNX.
-python train_phrases_onnx.py --phrases data/phrases_include.npz --rec isl_recordings.json
-Writes web/public/models/phrases.onnx + phrases.labels.json (the app prefers these over phrases.json)."""
+"""Train a GRU phrase classifier and export the browser's optional ONNX model.
+
+Run with python -m ml.training.train_phrase_onnx from the project root.
+"""
 import argparse, json
 from pathlib import Path
 import numpy as np
 import torch
 import torch.nn as nn
 
+from ml.paths import WEB_MODELS
+
 T, D = 16, 144
 ap = argparse.ArgumentParser()
 ap.add_argument("--phrases", nargs="*", default=[]); ap.add_argument("--rec", nargs="*", default=[])
 ap.add_argument("--rec-weight", type=int, default=3)
 ap.add_argument("--epochs", type=int, default=80)
-ap.add_argument("--out", default=str(Path(__file__).resolve().parent.parent / "web" / "public" / "models"))
+ap.add_argument("--out", default=str(WEB_MODELS))
 a = ap.parse_args()
 torch.manual_seed(0); np.random.seed(0)
 

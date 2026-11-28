@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { LetterHold } from '../src/letter-hold.ts';
+import { LetterHold } from '../src/recognition/letter-hold.ts';
 
 test('a held letter survives one uncertain frame and confirms on a slower camera', () => {
   const hold = new LetterHold();

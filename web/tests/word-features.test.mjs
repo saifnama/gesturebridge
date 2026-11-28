@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { SignMotion, wordFrame, wordTensor } from '../src/live-words.ts';
+import { SignMotion, wordFrame, wordTensor } from '../src/recognition/word-features.ts';
 
 const pose = Array.from({ length: 33 }, () => ({ x: 0.5, y: 0.45, visibility: 1 }));
 pose[11] = { x: 0.3, y: 0.4 };
@@ -11,8 +11,12 @@ const hand = (x, y) => Array.from({ length: 21 }, (_, i) => ({ x: x + i * 0.001,
 
 test('word features preserve anatomical slots and the checkpoint tensor layout', () => {
   const left = hand(0.25, 0.55), right = hand(0.75, 0.7);
-  const frames = [wordFrame(pose, [right, left], 50), wordFrame(pose, [left, right], 100)];
+  const crossedWrists = pose.slice();
+  [crossedWrists[15], crossedWrists[16]] = [pose[16], pose[15]];
+  const frames = [wordFrame(crossedWrists, [left, right], 50), wordFrame(pose, [left, right], 100)];
   assert.deepEqual(frames[0].points, frames[1].points);
+  assert.equal(wordFrame(pose, [undefined, right], 50).hands, 2);
+  assert.equal(wordFrame(pose, [[], undefined], 50), null);
   const tensor = wordTensor(frames, 15);
   assert.equal(tensor.length, 2 * 2 * 27);
   assert.ok(Math.abs(tensor[7] - (-0.625)) < 1e-5);
@@ -31,8 +35,9 @@ test('each motion burst commits once after a pause and idle tracking never commi
     if (clip) clips.push({ clip, time });
   }
   assert.deepEqual(clips.map(({ time }) => time), [950, 2000]);
-  assert.ok(clips.every(({ clip }) => clip.length >= 7));
-  assert.ok(clips.every(({ clip }) => wordTensor(clip, 15).length < 2 * 120 * 27));
+  assert.ok(clips.every(({ clip }) => clip.frames.length >= 7));
+  assert.ok(clips.every(({ clip }) => clip.frames[0].time < clip.onset));
+  assert.ok(clips.every(({ clip }) => wordTensor(clip.frames, 15).length < 2 * 120 * 27));
 });
 
 test('tracking loss ends a valid sign, while a brief false detection stays silent', () => {
@@ -47,4 +52,14 @@ test('tracking loss ends a valid sign, while a brief false detection stays silen
   assert.equal(motion.observe(null, 1100), null);
   assert.ok(motion.observe(null, 1200));
   assert.equal(motion.observe(null, 1250), null);
+});
+
+test('short signs can complete on a slower camera with two motion samples', () => {
+  const motion = new SignMotion();
+  for (const [time, x] of [[0, 0.25], [120, 0.31], [240, 0.37], [360, 0.37]]) {
+    assert.equal(motion.observe(wordFrame(pose, [hand(x, 0.55)], time), time), null);
+  }
+  const clip = motion.observe(null, 620);
+  assert.equal(clip?.frames.length, 4);
+  assert.equal(clip?.onset, 120);
 });

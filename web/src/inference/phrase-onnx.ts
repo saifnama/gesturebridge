@@ -1,4 +1,4 @@
-// Optional ONNX phrase model (ml/train_phrases_onnx.py). Runs on the WASM backend.
+// The optional GRU phrase model runs on the WASM backend.
 import * as ort from "onnxruntime-web/wasm";
 import { Pred, fromLogits } from "./mlp";
 

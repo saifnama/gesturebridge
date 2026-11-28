@@ -1,5 +1,7 @@
-export interface Landmark2D { x: number; y: number; visibility?: number }
-interface WordFrame { time: number; points: Float32Array; motion: Float32Array; hands: number }
+import type { HandSlots, Landmark2D } from "../camera/landmark-tracking";
+
+export interface WordFrame { time: number; points: Float32Array; motion: Float32Array; hands: number }
+export interface SignClip { frames: WordFrame[]; onset: number }
 
 const bodyJoints = [0, 2, 5, 11, 12, 13, 14];
 const handJoints = [0, 4, 5, 8, 9, 12, 13, 16, 17, 20];
@@ -9,20 +11,15 @@ const trackingGapMs = 260;
 const leadInMs = 300;
 const maxSignMs = 3000;
 
-export function wordFrame(body: Landmark2D[], hands: Landmark2D[][], time: number): WordFrame | null {
-  if (body.length !== 33 || !hands.length || [0, 11, 12].some(i => (body[i].visibility ?? 1) < 0.5)) return null;
+export function wordFrame(body: Landmark2D[], slots: HandSlots, time: number): WordFrame | null {
+  const present = Number(slots[0]?.length === 21) + 2 * Number(slots[1]?.length === 21);
+  if (body.length !== 33 || !present || [0, 11, 12].some(i => (body[i].visibility ?? 1) < 0.5)) return null;
   const leftShoulder = body[11], rightShoulder = body[12];
   const scale = Math.hypot(leftShoulder.x - rightShoulder.x, leftShoulder.y - rightShoulder.y);
   if (scale < 0.08) return null;
   const centerX = (leftShoulder.x + rightShoulder.x) / 2;
   const centerY = (leftShoulder.y + rightShoulder.y) / 2;
 
-  const distance = (hand: Landmark2D[], wrist: number) => Math.hypot(hand[0].x - body[wrist].x, hand[0].y - body[wrist].y);
-  const [first, second] = hands;
-  const firstIsLeft = second
-    ? distance(first, 15) + distance(second, 16) <= distance(first, 16) + distance(second, 15)
-    : distance(first, 15) <= distance(first, 16);
-  const slots = firstIsLeft ? [first, second] : [second, first];
   const points = new Float32Array(54);
   const motion = new Float32Array(40);
   bodyJoints.forEach((index, joint) => {
@@ -38,7 +35,7 @@ export function wordFrame(body: Landmark2D[], hands: Landmark2D[][], time: numbe
     motion[offset + 1] = (y - centerY) / scale;
   }));
   if (!points.every(Number.isFinite) || !motion.every(Number.isFinite)) return null;
-  return { time, points, motion, hands: Number(Boolean(slots[0])) + 2 * Number(Boolean(slots[1])) };
+  return { time, points, motion, hands: present };
 }
 
 export function wordTensor(frames: WordFrame[], framesPerSecond: number): Float32Array {
@@ -68,7 +65,7 @@ export function wordTensor(frames: WordFrame[], framesPerSecond: number): Float3
   return output;
 }
 
-function hasMotion(previous: WordFrame, current: WordFrame): boolean {
+export function hasMotion(previous: WordFrame, current: WordFrame): boolean {
   const visible = previous.hands & current.hands;
   const threshold = Math.max(0.025, 0.0008 * (current.time - previous.time));
   for (let slot = 0; slot < 2; slot++) {
@@ -92,7 +89,7 @@ export class SignMotion {
 
   get signing() { return this.clip.length > 0; }
 
-  observe(frame: WordFrame | null, now: number): WordFrame[] | null {
+  observe(frame: WordFrame | null, now: number): SignClip | null {
     const previous = this.recent[this.recent.length - 1];
     const lostTracking = previous && now - previous.time >= trackingGapMs;
     if (lostTracking) this.recent = [];
@@ -125,10 +122,14 @@ export class SignMotion {
     return completed;
   }
 
-  private finish(): WordFrame[] | null {
-    const clip = this.clip;
+  private finish(): SignClip | null {
+    const frames = this.clip;
     this.clip = [];
-    const duration = clip[clip.length - 1]?.time - clip[0]?.time;
-    return clip.length >= 6 && duration >= 260 && this.motionFrames >= 3 ? clip : null;
+    if (frames.length < 4) return null;
+    const duration = frames[frames.length - 1].time - frames[0].time;
+    const enoughMotion = frames.length >= 6 && this.motionFrames >= 3;
+    const sparseMotion = duration >= 320 && this.motionFrames >= 2
+      && duration / (frames.length - 1) >= 80;
+    return duration >= 260 && (enoughMotion || sparseMotion) ? { frames, onset: this.onset } : null;
   }
 }

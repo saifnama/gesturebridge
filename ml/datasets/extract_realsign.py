@@ -1,5 +1,5 @@
 """Images -> letter/digit feature vectors (works for RealSign and similar class-folder datasets).
-Usage: python extract_realsign.py --root path/to/Dataset --out data/letters_realsign.npz [--swap-hands]
+Run with python -m ml.datasets.extract_realsign from the project root.
 Layout A: root/{Training,Testing,Validation}/<CLASS>/*.jpg   (RealSign)
 Layout B: root/<CLASS>/*.jpg                                   (flat; all samples go to the training split)"""
 import argparse
@@ -10,7 +10,7 @@ import numpy as np
 import mediapipe as mp
 from mediapipe.tasks import python as mpp
 from mediapipe.tasks.python import vision
-from features import HAND_MODEL, assign, letter_vec
+from ml.features import HAND_MODEL, assign, letter_vec
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--root", required=True)

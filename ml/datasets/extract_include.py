@@ -1,5 +1,5 @@
 """INCLUDE videos -> phrase samples (16 x 144 each).
-Usage: python extract_include.py --root path/to/INCLUDE --signs "Thank you,Sorry,Hello"
+Run with python -m ml.datasets.extract_include from the project root.
 Finds folders named like '55. Thank you'. Labels come from the FOLDER name (the HF metadata label column has errors)."""
 import argparse, re
 from pathlib import Path
@@ -8,7 +8,7 @@ import numpy as np
 import mediapipe as mp
 from mediapipe.tasks import python as mpp
 from mediapipe.tasks.python import vision
-from features import HAND_MODEL, POSE_MODEL, assign, pose6, frame_vec, resample
+from ml.features import HAND_MODEL, POSE_MODEL, assign, frame_vec, pose6, resample
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--root", required=True)

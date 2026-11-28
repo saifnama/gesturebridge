@@ -1,6 +1,6 @@
 import { predict } from "./mlp";
 import type { Layer, Model } from "./mlp";
-import type { Pt } from "./features";
+import type { Pt } from "../recognition/custom-features";
 
 const alphabet = /^[A-Z]$/;
 const dimensions = [[156, 512], [512, 256], [256, 128], [128, 35]] as const;

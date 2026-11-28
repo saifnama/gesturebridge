@@ -1,12 +1,12 @@
-"""MUST stay identical to web/src/features.ts. Points are in pixel units: (x*W, y*H, z*W)."""
+"""Match web/src/recognition/custom-features.ts using pixel landmarks."""
 import numpy as np
-from pathlib import Path
+
+from ml.paths import WEB_MODELS
 
 T = 16
 POSE_IDX = [11, 12, 13, 14, 15, 16]
-MODELS = Path(__file__).resolve().parent.parent / "web" / "public" / "models"
-HAND_MODEL = MODELS / "hand_landmarker.task"
-POSE_MODEL = MODELS / "pose_landmarker_lite.task"
+HAND_MODEL = WEB_MODELS / "hand_landmarker.task"
+POSE_MODEL = WEB_MODELS / "pose_landmarker_lite.task"
 
 
 def assign(res, w, h, swap=False):

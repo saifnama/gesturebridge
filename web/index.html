@@ -1,47 +1,187 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1"><title>Live ISL to text and speech</title>
-<style>
-:root{color-scheme:light dark;--bg:#fff;--fg:#111;--mu:#666;--bd:#ccc;--ac:#2563eb}
-@media(prefers-color-scheme:dark){:root{--bg:#111;--fg:#eee;--mu:#999;--bd:#333}}
-body{margin:0;font:15px system-ui,sans-serif;background:var(--bg);color:var(--fg)}
-main{max-width:1000px;margin:auto;padding:12px;display:grid;gap:12px;grid-template-columns:minmax(0,3fr) minmax(0,2fr)}
-@media(max-width:800px){main{grid-template-columns:1fr}}
-.stage{position:relative;transform:scaleX(-1);background:#000;border-radius:8px;overflow:hidden;aspect-ratio:4/3}
-video,canvas{display:block;width:100%}canvas{position:absolute;inset:0;height:100%}
-video{height:100%;object-fit:fill}
-button,input{font:inherit;padding:6px 10px;border:1px solid var(--bd);border-radius:6px;background:transparent;color:inherit}
-button.on{background:var(--ac);color:#fff;border-color:var(--ac)}
-.row{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:6px 0}
-#out{box-sizing:border-box;width:100%;min-height:120px;font:inherit;font-size:22px;border:1px solid var(--bd);border-radius:8px;padding:8px;resize:vertical;color:inherit;background:var(--bg)}
-#big{font-size:36px;font-weight:700;margin:8px 0;overflow-wrap:anywhere}.mu{color:var(--mu)}
-#vocabulary{max-height:140px;overflow:auto}
-#letter-guide img{display:block;width:min(180px,100%);height:auto;border-radius:6px;margin-top:8px}
-details{margin:12px 0}
-</style></head><body><main>
-<section><div class="stage"><video id="v" playsinline muted></video><canvas id="c"></canvas></div>
-<div class="row"><button id="start">Start camera</button><span id="status" class="mu" role="status">Camera off</span><span id="fps" class="mu"></span></div><div id="tracking" class="mu" role="status"></div></section>
-<section>
-<h1>Live ISL to text and speech</h1>
-<div class="row"><button id="mW" class="on">Live words</button><button id="mL">Fingerspelling</button><button id="mP">Custom phrases</button>
-<label><input type="checkbox" id="sp"> Speak automatically</label></div>
-<div id="word-guide">
-<p class="mu">Keep your face, shoulders and hands in frame. Sign one word at a time and pause briefly. Review the transcript for misreads.</p>
-<div class="row"><button type="button" id="capture-word" disabled>Try one word</button></div>
-<details><summary>Supported words</summary><p id="vocabulary" class="mu">Start the camera to load the vocabulary.</p></details>
-</div>
-<details id="letter-guide" hidden><summary>Check your handshape with ISL A</summary>
-<img src="/references/isl-a.jpg" alt="Two-handed ISL fingerspelling handshape for A" width="331" height="253" loading="lazy">
-<p class="mu">Hold the handshape until the letter appears. Then lower your hands to repeat it.</p>
-</details>
-<div id="big" aria-live="polite"></div><div id="top" class="mu" role="status"></div>
-<div id="word-options" class="row" aria-label="Possible word matches"></div>
-<label for="out">Transcript</label><textarea id="out" spellcheck="false"></textarea>
-<div class="row"><button id="space">Space</button><button id="bs">Backspace</button><button id="clr">Clear</button><button id="say">Speak text</button></div>
-<div id="speech-status" class="mu" role="status"></div>
-<details id="samples" hidden><summary>Record your own samples</summary>
-<div class="row"><input id="lab" placeholder="label: A, Thank you, _idle" size="22"><button id="rec">Record</button></div>
-<div class="row"><button id="train">Train now (my samples)</button><label><input type="checkbox" id="mine" checked> Prefer my samples</label></div>
-<div class="row"><button id="exp">Export JSON</button><label>Import JSON <input type="file" id="imp" accept=".json"></label><button id="clrs">Clear samples</button></div>
-<div class="row"><span id="cnt" class="mu"></span></div>
-<div class="mu">Letters mode: records 40 frames of the handshape you hold. Phrases mode: press Record, wait for "Go", sign, then lower your hands.</div>
-</details></section></main><script type="module" src="/src/main.ts"></script></body></html>
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#ffffff">
+  <title>GestureBridge | Live ISL</title>
+  <link rel="stylesheet" href="/src/styles/app.css">
+</head>
+<body>
+<header class="masthead">
+  <div class="container masthead-inner">
+    <p class="wordmark">Gesture<span>Bridge</span></p>
+    <p class="privacy-note">On-device processing</p>
+  </div>
+</header>
+
+<main class="container" data-mode="stream">
+  <header class="page-heading">
+    <div>
+      <h1>Live ISL translator</h1>
+      <p>Indian Sign Language to text and speech</p>
+    </div>
+    <label class="mode-control" for="recognition-mode">
+      <span>Recognition mode</span>
+      <select id="recognition-mode">
+        <option value="stream">Continuous preview</option>
+        <option value="words">Live words</option>
+        <option value="letters">Fingerspelling</option>
+        <option value="phrases">Custom phrases</option>
+      </select>
+    </label>
+  </header>
+
+  <div class="workspace">
+    <section class="camera" aria-labelledby="camera-title">
+      <div class="section-heading">
+        <div class="camera-title-group">
+          <h2 id="camera-title">Camera</h2>
+          <span id="camera-state" class="camera-state">Camera off</span>
+        </div>
+        <button id="start" class="primary" type="button">Start camera</button>
+      </div>
+      <p id="status" role="status"></p>
+      <div class="stage">
+        <video id="v" playsinline muted aria-label="Webcam preview"></video>
+        <canvas id="c" aria-hidden="true"></canvas>
+        <div id="camera-placeholder" class="camera-placeholder">
+          <div class="viewfinder" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+          <p>Keep your face, shoulders, and hands in frame.</p>
+        </div>
+      </div>
+      <div class="camera-toolbar">
+        <button id="pause-translation" type="button" disabled hidden aria-pressed="false">Pause translation</button>
+        <details id="camera-options" class="camera-options">
+          <summary>Camera settings</summary>
+          <label class="checkbox"><input id="low-light" type="checkbox" checked> Low-light assist</label>
+          <p id="fps" class="muted"></p>
+        </details>
+      </div>
+      <div class="camera-feedback">
+        <p id="tracking" class="muted" role="status"></p>
+        <p id="lighting-status" class="muted" role="status"></p>
+      </div>
+    </section>
+
+    <section class="output" aria-label="Translation">
+      <div id="stream-panel">
+        <div class="section-heading">
+          <h2 id="sentence-title">Live caption draft</h2>
+          <label for="output-language" class="sr-only">Caption language</label>
+          <select id="output-language">
+            <option value="en">English</option>
+            <option value="hi">Hindi</option>
+          </select>
+        </div>
+        <div class="caption">
+          <div class="caption-text">
+            <p id="sentence" aria-live="polite"></p>
+            <p class="caption-empty">Captions appear here as you sign.</p>
+          </div>
+          <button id="speak-caption" type="button" disabled>Speak caption</button>
+        </div>
+        <p id="translation-status" class="muted" role="status"></p>
+        <p id="stream-model" class="muted">The preview displays recognized signs in signing order.</p>
+      </div>
+
+      <div class="sign-output">
+        <div class="section-heading"><h2 id="latest-title">Latest detected sign</h2></div>
+        <div class="caption">
+          <div class="caption-text">
+            <p id="big" aria-live="polite"></p>
+            <p class="caption-empty">Recognized signs appear here.</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="recognition-feedback">
+        <p id="top" role="status"></p>
+        <div id="word-options" class="row" aria-label="Possible word matches"></div>
+        <div id="word-instructions" hidden>
+          <p class="muted">Sign one word at a time and pause briefly.</p>
+          <button type="button" id="capture-word" disabled>Try one word</button>
+        </div>
+      </div>
+
+      <div class="tools">
+        <details id="transcript-details">
+          <summary>Transcript</summary>
+          <div class="detail-body">
+            <label for="out" id="transcript-title">Edit detected words</label>
+            <textarea id="out" rows="3" spellcheck="false" placeholder="Recognized signs appear here"></textarea>
+            <div class="row">
+              <button id="say" type="button" disabled>Speak text</button>
+              <button id="space" type="button">Space</button>
+              <button id="bs" type="button" disabled>Backspace</button>
+              <button id="clr" type="button" disabled>Clear</button>
+            </div>
+          </div>
+        </details>
+
+        <details>
+          <summary>Speech settings</summary>
+          <div class="detail-body">
+            <label class="checkbox"><input type="checkbox" id="sp"> Speak automatically</label>
+            <div class="row">
+              <button id="pause-speech" type="button" aria-pressed="false">Pause speech</button>
+              <button id="replay" type="button" disabled>Replay</button>
+            </div>
+          </div>
+        </details>
+        <p id="speech-status" class="muted" role="status"></p>
+
+        <details id="word-guide">
+          <summary>Supported words</summary>
+          <div class="detail-body">
+            <label for="word-search" class="sr-only">Search supported words</label>
+            <input id="word-search" type="search" placeholder="Search supported words" disabled>
+            <p id="vocabulary" class="muted">Start the camera to load the vocabulary.</p>
+            <p id="candidate" class="muted"></p>
+          </div>
+        </details>
+
+        <details id="letter-guide" hidden>
+          <summary>Fingerspelling example</summary>
+          <div class="detail-body">
+            <img src="/references/isl-a.jpg" alt="Two-handed ISL fingerspelling handshape for A" width="331" height="253" loading="lazy">
+            <p class="muted">Hold the handshape for A until the letter appears. Lower your hands before repeating it.</p>
+          </div>
+        </details>
+
+        <details>
+          <summary>Session history</summary>
+          <div class="detail-body">
+            <p id="history-empty" class="muted">Finished phrases appear here.</p>
+            <ol id="history"></ol>
+          </div>
+        </details>
+
+        <details id="samples" hidden>
+          <summary>Record your own samples</summary>
+          <div class="detail-body">
+            <div class="row">
+              <label for="lab">Sign label</label>
+              <input id="lab" placeholder="A, Thank you, _idle">
+              <button id="rec" type="button">Record</button>
+            </div>
+            <div class="row">
+              <button id="train" type="button">Train from samples</button>
+              <label class="checkbox"><input type="checkbox" id="mine" checked> Prefer my samples</label>
+            </div>
+            <div class="row">
+              <button id="exp" type="button">Export JSON</button>
+              <label>Import JSON <input type="file" id="imp" accept=".json"></label>
+              <button id="clrs" type="button">Clear samples</button>
+            </div>
+            <p id="cnt" class="muted"></p>
+            <p class="muted">For letters, hold the handshape. For phrases, wait for “Go”, sign, then lower your hands.</p>
+          </div>
+        </details>
+      </div>
+    </section>
+  </div>
+</main>
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>

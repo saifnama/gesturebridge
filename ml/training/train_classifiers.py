@@ -1,17 +1,20 @@
 """Train letters + phrases MLPs and write JSON weights for the web app.
-python train.py --letters data/letters_realsign.npz --phrases data/phrases_include.npz --rec isl_recordings.json"""
+Run with python -m ml.training.train_classifiers from the project root.
+"""
 import argparse, json
 from pathlib import Path
 import numpy as np
 import torch
 import torch.nn as nn
 
+from ml.paths import WEB_MODELS
+
 ap = argparse.ArgumentParser()
 ap.add_argument("--letters", nargs="*", default=[], help="one or more .npz from extract_realsign.py")
 ap.add_argument("--phrases", nargs="*", default=[], help="one or more .npz from extract_include.py")
 ap.add_argument("--rec", nargs="*", default=[], help="JSON exports from the web app")
 ap.add_argument("--rec-weight", type=int, default=3, help="repeat your own samples this many times in training")
-ap.add_argument("--out", default=str(Path(__file__).resolve().parent.parent / "web" / "public" / "models"))
+ap.add_argument("--out", default=str(WEB_MODELS))
 ap.add_argument("--epochs", type=int, default=60)
 a = ap.parse_args()
 torch.manual_seed(0); np.random.seed(0)

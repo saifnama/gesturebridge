@@ -1,4 +1,4 @@
-// Tiny MLP forward pass; weights come from ml/train.py as JSON (no ONNX runtime needed).
+// The Python MLP trainer exports the JSON weights used here.
 export interface Layer { nin: number; nout: number; W: number[]; b: number[] }
 export interface Model { labels: string[]; layers: Layer[] }
 export interface Pred { label: string; conf: number; top: { label: string; p: number }[] }

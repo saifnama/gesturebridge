@@ -8,7 +8,7 @@ for (const f of ["ort-wasm-simd-threaded.mjs", "ort-wasm-simd-threaded.wasm"])
   cpSync(`node_modules/onnxruntime-web/dist/${f}`, `public/ort/${f}`);   // ONNX Runtime Web WASM backend
 const speechPackage = "node_modules/@spelling-creator/spellophone";
 mkdirSync("public/espeak-ng-data", { recursive: true });
-for (const file of ["core.bin.gz", "en_dict.gz", "manifest.json"]) {
+for (const file of ["core.bin.gz", "en_dict.gz", "hi_dict.gz", "manifest.json"]) {
   cpSync(`${speechPackage}/espeak-ng-data/${file}`, `public/espeak-ng-data/${file}`);
 }
 cpSync(`${speechPackage}/LICENSE`, "public/espeak-ng-data/LICENSE.txt");
