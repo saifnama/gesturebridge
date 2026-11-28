@@ -118,7 +118,7 @@ export function publishPhrase(draft: string, automatic: boolean) {
 $("sp").onchange = (e) => {
   speakOn = (e.target as HTMLInputElement).checked;
   if (speakOn) void unlockOfflineSpeech().catch(() => {
-    $("speech-status").textContent = "Use Speak caption or Speak text when text is ready to enable audio.";
+    $("speech-status").textContent = "Select Read caption aloud or Read transcript aloud when text appears.";
   });
   if (!speakOn) stopPlayback();
 };
@@ -135,7 +135,7 @@ $<HTMLSelectElement>("output-language").onchange = async event => {
     updateCaption(latestDraft);
     return;
   }
-  status.textContent = "Preparing the browser’s offline Hindi translation model…";
+  status.textContent = "Getting Hindi captions ready…";
   try {
     if (!translatorApi) throw new Error("Hindi translation requires a browser with on-device English to Hindi support.");
     if (await hindiAvailability === "unavailable") throw new Error("This browser cannot translate English to Hindi on this device.");
@@ -152,7 +152,7 @@ $<HTMLSelectElement>("output-language").onchange = async event => {
     });
     if (revision !== selectingLanguage) return;
     language = "hi";
-    status.textContent = "Hindi text is translated from the English draft on this device.";
+    status.textContent = "Your device translates the English captions into Hindi.";
     updateCaption(latestDraft);
   } catch (error) {
     if (revision !== selectingLanguage) return;

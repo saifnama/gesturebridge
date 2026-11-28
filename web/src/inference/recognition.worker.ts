@@ -26,11 +26,11 @@ let sequence: { session: ort.InferenceSession; labels: string[] } | undefined;
 let sentence: { session: ort.InferenceSession; manifest: SentenceManifest } | undefined;
 
 async function loadSentence() {
-  const response = await fetch("/models/isl-sentence.json");
+  const response = await fetch("/models/gesturebridge-sentence.json");
   if (response.status === 404 || response.headers.get("content-type")?.includes("text/html")) return;
   if (!response.ok) throw new Error(`Sentence model metadata returned HTTP ${response.status}.`);
   const manifest = readSentenceManifest(await response.json());
-  const session = await ort.InferenceSession.create(new URL("/models/isl-sentence.onnx", self.location.origin).href, {
+  const session = await ort.InferenceSession.create(new URL("/models/gesturebridge-sentence.onnx", self.location.origin).href, {
     executionProviders: ["wasm"],
   });
   try {
@@ -68,7 +68,7 @@ async function decodeSentence(session: ort.InferenceSession, manifest: SentenceM
 }
 
 async function loadSequence() {
-  const response = await fetch("/models/isl-stream.json");
+  const response = await fetch("/models/gesturebridge-stream.json");
   if (response.status === 404 || response.headers.get("content-type")?.includes("text/html")) return;
   if (!response.ok) throw new Error(`Continuous model metadata returned HTTP ${response.status}.`);
   const { format, labels } = await response.json();
@@ -76,7 +76,7 @@ async function loadSequence() {
     || labels.some((label: unknown) => typeof label !== "string" || !label.trim()) || new Set(labels).size !== labels.length) {
     throw new Error("Continuous model vocabulary or feature format is incompatible.");
   }
-  const session = await ort.InferenceSession.create(new URL("/models/isl-stream.onnx", self.location.origin).href, {
+  const session = await ort.InferenceSession.create(new URL("/models/gesturebridge-stream.onnx", self.location.origin).href, {
     executionProviders: ["wasm"],
   });
   try {
@@ -112,7 +112,7 @@ async function decodeSequence(session: ort.InferenceSession, input: Float32Array
 
 function loadWordLabels() {
   wordLabels ??= (async () => {
-    const response = await fetch("/models/isl-words.json");
+    const response = await fetch("/models/gesturebridge-words.json");
     if (!response.ok) throw new Error("Live word model is missing. Run npm run setup.");
     const metadata = await response.json();
     if (!Array.isArray(metadata.classes) || metadata.classes.length !== 263
@@ -125,7 +125,7 @@ function loadWordLabels() {
 }
 
 function loadWasmWordModel() {
-  wasmWordModel ??= ort.InferenceSession.create(new URL("/models/isl-live-stgcn.onnx", self.location.origin).href, {
+  wasmWordModel ??= ort.InferenceSession.create(new URL("/models/gesturebridge-words.onnx", self.location.origin).href, {
     executionProviders: ["wasm"],
   }).catch(error => { wasmWordModel = undefined; throw error; });
   return wasmWordModel;

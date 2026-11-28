@@ -1,4 +1,3 @@
-// "Train now": instant in-browser matcher built from the user's own recordings (nearest neighbours, no Python).
 import { Pred } from "./mlp";
 
 export interface Knn { X: Float32Array[]; y: string[]; thr: number; k: number }

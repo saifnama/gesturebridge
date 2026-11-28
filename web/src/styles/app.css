@@ -40,8 +40,30 @@ button, input, select, textarea { font: inherit; }
 }
 
 .wordmark { font-size: 1.125rem; font-weight: 750; letter-spacing: -.035em; }
-.wordmark span { color: var(--accent); }
 .privacy-note { color: var(--muted); font-size: .875rem; }
+.masthead-actions { display: flex; align-items: center; gap: 1rem; }
+.project-help { position: relative; }
+.help-button {
+  width: 2.75rem;
+  padding: 0;
+  background: var(--pastel);
+  color: var(--accent);
+  font-size: 1.125rem;
+}
+.help-panel {
+  position: absolute;
+  z-index: 2;
+  inset-block-start: 100%;
+  inset-inline-end: 0;
+  width: min(20rem, calc(100vw - 2rem));
+  padding: 1rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: 0 .5rem 1.25rem #202b2614;
+  font-size: .875rem;
+}
+.help-panel p { margin-block-start: .5rem; }
 
 main { padding-block: 2.5rem 3.5rem; }
 .page-heading {
@@ -146,7 +168,7 @@ button, select, input[type="search"], input:not([type]), textarea {
   padding: .5rem .75rem;
 }
 
-button { font-size: .875rem; font-weight: 650; }
+button { border-radius: 999px; font-size: .875rem; font-weight: 650; }
 button:enabled, select, summary, .checkbox { cursor: pointer; }
 button:enabled:hover, select:hover { border-color: var(--accent); background: var(--quiet); }
 button:enabled:active { background: var(--line); }
@@ -158,6 +180,7 @@ button.primary, #speak-caption:enabled, #say:enabled {
 }
 button.primary:enabled:hover, #speak-caption:enabled:hover, #say:enabled:hover { background: var(--pastel-hover); }
 button.primary:enabled:active, #speak-caption:enabled:active, #say:enabled:active { background: var(--pastel-pressed); }
+.help-button:enabled:hover { background: var(--pastel-hover); }
 input, textarea { caret-color: var(--accent); }
 input::placeholder, textarea::placeholder { color: var(--muted); opacity: 1; }
 input[type="checkbox"] { accent-color: var(--accent); width: 1rem; height: 1rem; margin: 0; }

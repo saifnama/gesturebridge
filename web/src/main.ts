@@ -21,16 +21,16 @@ import { SentenceTurn, streamFrame, streamTensor, STREAM_CONTEXT, STREAM_INTERVA
 import type { StreamFrame } from "./recognition/stream-features";
 import type { SentenceModelInfo } from "./inference/sentence-manifest";
 
-// Tune these while testing.
 const CFG = {
   letterConf: 0.85, releaseMs: 250,
-  phraseConf: 0.8, absentMs: 300, stillMs: 450, moveThr: 0.01,     // phrases: end of sign = hands leave or hold still
+  phraseConf: 0.8, absentMs: 300, stillMs: 450, moveThr: 0.01,
   minFrames: 8, maxFrames: 90, cooldownMs: 900, recFrames: 40,
-  knnK: 5, knnReject: 1.0,                                           // "Train now" matcher (raise knnReject to be less strict)
+  knnK: 5, knnReject: 1.0,
 };
 
 const video = $<HTMLVideoElement>("v"), canvas = $<HTMLCanvasElement>("c");
 const ctx = canvas.getContext("2d")!;
+const showLandmarks = $<HTMLInputElement>("show-landmarks");
 const cameraInput = new CameraInput();
 const frameBudget = new FrameBudget();
 const handOverlay = new HandOverlay();
@@ -43,7 +43,7 @@ let mode: Mode = "stream";
 const usesHolistic = (m: Mode) => m === "stream" || m === "words";
 const models: { letters: Model | null; phrases: Model | null } = { letters: null, phrases: null };
 let pretrainedLetters: PretrainedAlphabet | null = null;
-let onnxP: OnnxModel | null = null; // optional GRU phrase model; preferred over phrases.json when present
+let onnxP: OnnxModel | null = null;
 let translationPaused = false, started = false, cameraRun = 0;
 let customRun = 0;
 const transcript = $<HTMLTextAreaElement>("out");
@@ -56,8 +56,18 @@ const store: { letters: Rec[]; phrases: Rec[] } = { letters: [], phrases: [] };
 const knn: { letters: Knn | null; phrases: Knn | null } = { letters: null, phrases: null };
 const mine = (m: "letters" | "phrases") => (($("mine") as HTMLInputElement).checked ? knn[m] : null);
 const r4 = (n: number) => Math.round(n * 1e4) / 1e4;
-function saveStore() { try { localStorage.setItem("isl_store_v1", JSON.stringify(store)); } catch { setStatus("Samples not autosaved (too large): use Export JSON"); } }
-function loadStore() { try { const d = JSON.parse(localStorage.getItem("isl_store_v1") || "null"); if (d) { store.letters = d.letters ?? []; store.phrases = d.phrases ?? []; } } catch { /* ignore */ } }
+const recordingsKey = "gesturebridge-recordings-v1";
+const previousRecordingsKey = "isl_store_v1";
+function saveStore() { try { localStorage.setItem(recordingsKey, JSON.stringify(store)); } catch { setStatus("Samples not autosaved (too large): use Export JSON"); } }
+function loadStore() {
+  try {
+    const saved = localStorage.getItem(recordingsKey) ?? localStorage.getItem(previousRecordingsKey);
+    if (!saved) return;
+    const data = JSON.parse(saved);
+    store.letters = data.letters ?? [];
+    store.phrases = data.phrases ?? [];
+  } catch { return; }
+}
 let rec: { label: string; kind: "letters" | "phrases"; left: number } | null = null;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const setStatus = (s: string) => { $("status").textContent = s; };
@@ -80,7 +90,6 @@ function counts() {
   $("cnt").textContent = Object.entries(c).map(([k, v]) => `${k}:${v}`).join("  ");
 }
 
-// ---------- letters mode ----------
 const letterHold = new LetterHold();
 let lastLetter = "", lastHandT = 0;
 function letters(h: Hands, now: number, width: number, height: number) {
@@ -113,7 +122,6 @@ function letters(h: Hands, now: number, width: number, height: number) {
   if (label && confirmed && label !== lastLetter) { lastLetter = label; emit(label, false); }
 }
 
-// ---------- phrases mode ----------
 let seg: Float32Array[] = [], prev: Float32Array | null = null, moved = 0, stillSince = 0, lastSeen = 0, coolUntil = 0;
 function resetPhrase() { seg = []; prev = null; moved = 0; stillSince = 0; }
 function finish(now: number) {
@@ -152,7 +160,6 @@ function phrases(h: Hands, p6: Pt[] | null, now: number) {
   if (absent || still || seg.length >= CFG.maxFrames) finish(now);
 }
 
-// ---------- pretrained live words ----------
 let motion = new SignMotion();
 let worker: Worker | null = null;
 let wordReady = false;
@@ -164,7 +171,6 @@ let reviewCapture: { start: number; frames: TrackedWordFrame[] } | null = null;
 const captureButton = $<HTMLButtonElement>("capture-word");
 let trackingHint = "";
 
-// ---------- continuous recognition ----------
 let consensus = new RollingConsensus(), prefix = new CtcPrefix();
 let rollingFrames: TrackedWordFrame[] = [], sequenceFrames: StreamFrame[] = [];
 let sequenceLabels: string[] | undefined;
@@ -256,7 +262,7 @@ function receiveStream(data: Exclude<RecognitionReply, { type: "ready" }>) {
       if (detection && lastAccepted < request.clipStart && consensus.confirmSegment(detection.label, request.clipStart)) {
         acceptStreamWord(detection.label, request.at);
       } else if (!detection || lastAccepted < request.clipStart) {
-        $("top").textContent = "Sign unclear. Check Supported words or try the sign again.";
+        $("top").textContent = "That sign was unclear. Check Supported words or sign it again.";
       }
     } else if (detection && consensus.update(detection, request.at)) acceptStreamWord(detection.label, request.at);
     else if (!detection) consensus.update(null, request.at);
@@ -349,7 +355,7 @@ function showTracking(hint: string) {
 function renderVocabulary() {
   const query = wordSearch.value.trim().toLowerCase();
   const words = displayedVocabulary.filter(word => word.toLowerCase().includes(query));
-  $("vocabulary").textContent = words.length ? words.join(" · ") : "No supported words match.";
+  $("vocabulary").textContent = words.length ? words.join(" · ") : "The word list has no match for this search.";
 }
 
 function setVocabulary(words: string[]) {
@@ -364,9 +370,9 @@ function setSentenceModel(info: SentenceModelInfo | undefined) {
   sentenceModel = info;
   sentenceTurn = info ? new SentenceTurn(info.frames) : undefined;
   $("word-guide").hidden = !usesHolistic(mode) || Boolean(info);
-  $("latest-title").textContent = info ? "Latest translated sentence" : "Latest detected sign";
-  $("sentence-title").textContent = info ? "Live translation preview" : "Live caption draft";
-  $("transcript-title").textContent = info ? "Edit translated sentences" : "Edit detected words";
+  $("latest-title").textContent = info ? "Latest translated sentence" : "Last sign detected";
+  $("sentence-title").textContent = info ? "Live translation preview" : "Live sign captions";
+  $("transcript-title").textContent = info ? "Edit translated sentences" : "Edit the transcript";
 }
 
 function resetWords() {
@@ -382,7 +388,7 @@ function resetWords() {
   resetStreamEvidence();
   reviewCapture = null;
   captureButton.disabled = true;
-  captureButton.textContent = "Try one word";
+  captureButton.textContent = "Check one sign";
   $("word-options").replaceChildren();
   $("top").textContent = "";
   motion = new SignMotion();
@@ -406,9 +412,9 @@ function startWords() {
       const modelStatus = sentenceModel ? `Sentence model: ${sentenceModel.name}. Captions may change until the turn ends.` : sequenceLabels
         ? "Continuous ISL checkpoint loaded."
         : data.sequenceIssue ? `Using the bundled word model. Continuous checkpoint could not load: ${data.sequenceIssue}`
-          : "The word model recognizes individual signs. It may miss signs in a continuous sentence.";
+          : "The preview shows the signs it recognizes in order. It can miss signs when you sign without pauses.";
       $("stream-model").textContent = data.sentenceIssue ? `${modelStatus} Sentence checkpoint: ${data.sentenceIssue}` : modelStatus;
-      if (!translationPaused) setStatus(mode === "stream" ? "Ready for live signing." : "Sign one word, then pause briefly.");
+      if (!translationPaused) setStatus(mode === "stream" ? "Camera ready. You can start signing." : "Sign one word, then pause briefly.");
     } else if (data.type === "error" && data.id === undefined) {
       setStatus(data.message);
     } else if (mode === "stream") {
@@ -419,7 +425,7 @@ function startWords() {
         emit(data.label.toLowerCase(), true);
         $("top").textContent = "";
       } else if (data.type === "result" && data.alternatives.length) {
-        $("top").textContent = "Possible matches. Choose one only if it’s the sign you made.";
+        $("top").textContent = "Which sign did you make? Choose a match or select None of these.";
         const closeReview = () => { $("word-options").replaceChildren(); $("top").textContent = ""; };
         const buttons = data.alternatives.map(label => {
           const button = document.createElement("button");
@@ -435,7 +441,7 @@ function startWords() {
         dismiss.onclick = closeReview;
         $("word-options").replaceChildren(...buttons, dismiss);
       } else {
-        $("top").textContent = data.type === "error" ? data.message : "Sign unclear. Try again.";
+        $("top").textContent = data.type === "error" ? data.message : "That sign was unclear. Sign it again with your hands in view.";
       }
       setStatus("Ready for the next sign.");
       const queued = pendingWord;
@@ -476,7 +482,7 @@ function finishReview() {
   if (!reviewCapture) return;
   const { frames } = reviewCapture;
   reviewCapture = null;
-  captureButton.textContent = "Try one word";
+  captureButton.textContent = "Check one sign";
   if (frames.length < 6 || frames[frames.length - 1].time - frames[0].time < 250) {
     setStatus("Too few tracked frames. Keep your shoulders and hands visible and try again.");
     return;
@@ -515,7 +521,6 @@ function liveWords(body: Landmark2D[] | undefined, hands: HandSlots, now: number
   }
 }
 
-// ---------- per-frame processing ----------
 function step(now: number) {
   if (usesHolistic(mode) ? !holistic : !hand || (mode === "phrases" && !pose)) return false;
   const W = video.videoWidth, H = video.videoHeight;
@@ -527,7 +532,7 @@ function step(now: number) {
   const source = cameraInput.source(video, now);
   const lighting = $("lighting-status");
   if (lighting.textContent !== cameraInput.lightingHint) lighting.textContent = cameraInput.lightingHint;
-  ctx.clearRect(0, 0, W, H);
+  if (!canvas.hidden) ctx.clearRect(0, 0, W, H);
   if (usesHolistic(mode) && holistic) {
     // Like the training pipeline, derive hands and upper-body points from the same view.
     const result = holistic.detectForVideo(source, now);
@@ -535,8 +540,10 @@ function step(now: number) {
       usableHand(result.leftHandLandmarks[0]),
       usableHand(result.rightHandLandmarks[0]),
     ];
-    drawBody(ctx, result.poseLandmarks[0], W, H);
-    drawHands(ctx, handOverlay.update(hands, now), W, H);
+    if (!canvas.hidden) {
+      drawBody(ctx, result.poseLandmarks[0], W, H);
+      drawHands(ctx, handOverlay.update(hands, now), W, H);
+    }
     if (translationPaused || !wordReady) showTracking(handTrackingHint(hands));
     else if (mode === "stream") liveStream(result, hands, now);
     else liveWords(result.poseLandmarks[0], hands, now);
@@ -554,14 +561,21 @@ function step(now: number) {
     if (slots[slot]) slot = 1 - slot;
     slots[slot] ??= valid;
   });
-  drawHands(ctx, handOverlay.update(slots, now), W, H);
+  if (!canvas.hidden) drawHands(ctx, handOverlay.update(slots, now), W, H);
   const pixelPoints = (points: NormalizedLandmark[] | undefined) =>
     points?.map(point => ({ x: point.x * W, y: point.y * H, z: point.z * W })) ?? null;
   const hands: Hands = { left: pixelPoints(slots[0]), right: pixelPoints(slots[1]) };
   showTracking(handTrackingHint(slots));
   let p6: Pt[] | null = null;
   if (body) p6 = [11, 12, 13, 14, 15, 16].map(k => ({ x: body[k].x * W, y: body[k].y * H, z: body[k].z * W }));
-  ctx.fillStyle = "#3b82f6"; p6?.forEach((p) => { ctx.beginPath(); ctx.arc(p.x, p.y, 5, 0, 7); ctx.fill(); });
+  if (!canvas.hidden && p6) {
+    ctx.fillStyle = "#3b82f6";
+    for (const point of p6) {
+      ctx.beginPath();
+      ctx.arc(point.x, point.y, 5, 0, 2 * Math.PI);
+      ctx.fill();
+    }
+  }
   if (!translationPaused) {
     if (mode === "letters") letters(hands, now, W, H);
     else phrases(hands, p6, now);
@@ -635,7 +649,15 @@ async function start() {
   } catch (e) {
     if (run !== cameraRun) return;
     stop();
-    setStatus("Camera: " + (e as Error).message);
+    if (e instanceof DOMException && e.name === "NotAllowedError") {
+      setStatus("Camera access is blocked. Allow it in your browser, then select Start camera.");
+    } else if (e instanceof DOMException && e.name === "NotFoundError") {
+      setStatus("No camera found. Connect a camera, then select Start camera.");
+    } else if (e instanceof DOMException && e.name === "NotReadableError") {
+      setStatus("The camera is unavailable. Close other apps that use it, then try again.");
+    } else {
+      setStatus(e instanceof Error ? e.message : "Could not open the camera. Try again.");
+    }
   }
 }
 
@@ -668,7 +690,6 @@ function stop() {
   setStatus("");
 }
 
-// ---------- UI ----------
 let customModels: Promise<unknown> | null = null;
 function activateMode() {
   const run = cameraRun, requestedMode = mode, revision = customRun;
@@ -682,7 +703,7 @@ function activateMode() {
     if (usesHolistic(requestedMode)) {
       if (!holistic) {
         const tracker = await HolisticLandmarker.createFromOptions(fs, {
-          baseOptions: { modelAssetPath: "/models/holistic_landmarker.task", delegate: "CPU" },
+          baseOptions: { modelAssetPath: "/models/gesturebridge-holistic-tracker.task", delegate: "CPU" },
           runningMode: "VIDEO",
         });
         if (!current()) { tracker.close(); return; }
@@ -693,7 +714,7 @@ function activateMode() {
     }
     if (!hand) {
       const tracker = await HandLandmarker.createFromOptions(fs, {
-        baseOptions: { modelAssetPath: "/models/hand_landmarker.task", delegate: "CPU" },
+        baseOptions: { modelAssetPath: "/models/gesturebridge-hand-tracker.task", delegate: "CPU" },
         runningMode: "VIDEO", numHands: 2,
       });
       if (!current()) { tracker.close(); return; }
@@ -701,7 +722,7 @@ function activateMode() {
     }
     if (requestedMode === "phrases" && !pose) {
       const tracker = await PoseLandmarker.createFromOptions(fs, {
-        baseOptions: { modelAssetPath: "/models/pose_landmarker_lite.task", delegate: "CPU" },
+        baseOptions: { modelAssetPath: "/models/gesturebridge-pose-tracker.task", delegate: "CPU" },
         runningMode: "VIDEO", numPoses: 1,
       });
       if (!current()) { tracker.close(); return; }
@@ -724,16 +745,16 @@ function loadCustomModels(current: () => boolean) {
     });
   }
   customModels ??= Promise.all([
-    loadModel("/models/letters.json").then(model => models.letters = model),
-    loadModel("/models/phrases.json").then(model => models.phrases = model),
-    import("./inference/phrase-onnx").then(({ loadOnnx }) => loadOnnx("/models/phrases.onnx", "/models/phrases.labels.json")).then(model => onnxP = model),
+    loadModel("/models/gesturebridge-custom-letters.json").then(model => models.letters = model),
+    loadModel("/models/gesturebridge-custom-phrases.json").then(model => models.phrases = model),
+    import("./inference/phrase-onnx").then(({ loadOnnx }) => loadOnnx("/models/gesturebridge-custom-phrases.onnx", "/models/gesturebridge-custom-phrases.labels.json")).then(model => onnxP = model),
   ]);
   void customModels.then(() => {
     if (!current() || usesHolistic(mode)) return;
     if (mode === "letters") {
       if (pretrainedLetters || knn.letters || models.letters) setStatus("Hold an ISL letter. Lower your hands to repeat it.");
     } else {
-      setStatus(knn.phrases || models.phrases || onnxP ? "Camera ready" : "No custom phrase model loaded.");
+      setStatus(knn.phrases || models.phrases || onnxP ? "Camera ready" : "Add a phrase model or record samples to use this mode.");
     }
   }).catch(error => {
     customModels = null;
@@ -765,6 +786,13 @@ $<HTMLInputElement>("low-light").onchange = event => {
   cameraInput.setEnabled((event.currentTarget as HTMLInputElement).checked);
   $("lighting-status").textContent = "";
 };
+function syncLandmarkVisibility() {
+  canvas.hidden = !showLandmarks.checked;
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  handOverlay.reset();
+}
+showLandmarks.onchange = syncLandmarkVisibility;
+syncLandmarkVisibility();
 // Keep the selected mode consistent if the browser restores form values on reload.
 modeSelect.value = mode;
 modeSelect.onchange = () => setMode(modeSelect.value as Mode);
@@ -782,7 +810,7 @@ $("pause-translation").onclick = () => {
     activeWord = null;
     pendingWord = null;
     reviewCapture = null;
-    captureButton.textContent = "Try one word";
+    captureButton.textContent = "Check one sign";
     $("word-options").replaceChildren();
     resetPhrase();
     letterHold.reset();
@@ -799,7 +827,7 @@ captureButton.onclick = () => {
   $("top").textContent = "";
   $("word-options").replaceChildren();
   captureButton.textContent = "Check sign";
-  setStatus("Perform one word sign, then press Check sign.");
+  setStatus("Sign one word. Then select Check sign to see possible matches.");
 };
 $("space").onclick = () => {
   if (mode === "letters") speak(transcript.value.match(/\S+$/)?.[0] ?? "");
@@ -821,7 +849,7 @@ clearButton.onclick = () => {
   activeWord = null;
   pendingWord = null;
   reviewCapture = null;
-  captureButton.textContent = "Try one word";
+  captureButton.textContent = "Check one sign";
   motion = new SignMotion();
   resetStreamEvidence();
   clearCaption();
@@ -844,7 +872,15 @@ $("train").onclick = () => {
   const n = (k: Knn | null) => (k ? `${k.X.length} samples` : "none");
   setStatus(`Trained from your samples: letters ${n(knn.letters)}, phrases ${n(knn.phrases)}`);
 };
-$("clrs").onclick = () => { store.letters = []; store.phrases = []; knn.letters = knn.phrases = null; localStorage.removeItem("isl_store_v1"); counts(); setStatus("Samples cleared"); };
+$("clrs").onclick = () => {
+  store.letters = [];
+  store.phrases = [];
+  knn.letters = knn.phrases = null;
+  localStorage.removeItem(recordingsKey);
+  localStorage.removeItem(previousRecordingsKey);
+  counts();
+  setStatus("Samples cleared");
+};
 ($("imp") as HTMLInputElement).onchange = async (e) => {
   const f = (e.target as HTMLInputElement).files?.[0]; if (!f) return;
   try { const d = JSON.parse(await f.text()); store.letters.push(...(d.letters ?? [])); store.phrases.push(...(d.phrases ?? [])); counts(); saveStore(); setStatus("Imported"); }
@@ -853,7 +889,40 @@ $("clrs").onclick = () => { store.letters = []; store.phrases = []; knn.letters 
 $("exp").onclick = () => {
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([JSON.stringify(store)], { type: "application/json" }));
-  a.download = "isl_recordings.json"; a.click();
+  a.download = "gesturebridge-recordings.json"; a.click();
 };
 
 loadStore(); counts();
+
+const help = $("project-help");
+const helpButton = $<HTMLButtonElement>("help-button");
+const helpPanel = $("help-panel");
+let helpPinned = false;
+
+function showHelp(visible: boolean) {
+  helpPanel.hidden = !visible;
+  helpButton.setAttribute("aria-expanded", String(visible));
+}
+
+help.addEventListener("pointerenter", event => {
+  if (event.pointerType === "mouse") showHelp(true);
+});
+help.addEventListener("pointerleave", event => {
+  if (event.pointerType === "mouse" && !helpPinned) showHelp(false);
+});
+helpButton.onclick = () => {
+  helpPinned = !helpPinned;
+  showHelp(helpPinned);
+};
+document.addEventListener("click", event => {
+  if (!help.contains(event.target as Node)) {
+    helpPinned = false;
+    showHelp(false);
+  }
+});
+document.addEventListener("keydown", event => {
+  if (event.key === "Escape" && !helpPanel.hidden) {
+    helpPinned = false;
+    showHelp(false);
+  }
+});

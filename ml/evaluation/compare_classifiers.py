@@ -1,6 +1,6 @@
 """Honest check of your data and models on a held-out split.
   1) trains a Random Forest baseline (sklearn) and reports accuracy, weakest classes, top confusions, single-sample latency
-  2) optionally scores the exported web model JSON (letters.json / phrases.json) on the same samples, with the same math as the browser
+  2) optionally scores the exported web model JSON (gesturebridge-custom-letters.json / gesturebridge-custom-phrases.json) on the same samples, with the same math as the browser
 Run with python -m ml.evaluation.compare_classifiers from the project root.
 Note: if a dataset has no 'test' split, a random 20% hold-out is used. Near-duplicate frames leak across it, so that number is optimistic."""
 import argparse, json, time

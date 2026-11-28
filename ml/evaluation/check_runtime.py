@@ -15,13 +15,13 @@ from ml.paths import WEB_ASSETS
 
 PREPARED = WEB_ASSETS
 ASSETS = (
-    "hand_landmarker.task",
-    "holistic_landmarker.task",
-    "isl-live-stgcn.onnx",
-    "isl-words.json",
-    "isl-letters.json",
-    "isl-letters.bin",
-    "isl-letter-examples.json",
+    "gesturebridge-hand-tracker.task",
+    "gesturebridge-holistic-tracker.task",
+    "gesturebridge-words.onnx",
+    "gesturebridge-words.json",
+    "gesturebridge-alphabet.json",
+    "gesturebridge-alphabet.bin",
+    "gesturebridge-alphabet-examples.json",
 )
 LOGGER = logging.getLogger(__name__)
 
@@ -77,7 +77,7 @@ def check_assets(image_path: Path, *, low_light: bool) -> None:
 
     options = vision.HandLandmarkerOptions(
         base_options=BaseOptions(
-            model_asset_path=str(models / "hand_landmarker.task")
+            model_asset_path=str(models / "gesturebridge-hand-tracker.task")
         ),
         num_hands=2,
     )
@@ -94,12 +94,12 @@ def check_assets(image_path: Path, *, low_light: bool) -> None:
                 raise ValueError("The low-light probe needs a color photo.")
             check_dim_photo(tracker, pixels[:, :, :3])
 
-    with (models / "isl-words.json").open(encoding="utf-8") as label_file:
+    with (models / "gesturebridge-words.json").open(encoding="utf-8") as label_file:
         labels = json.load(label_file)["classes"]
     session_options = ort.SessionOptions()
     session_options.intra_op_num_threads = 1
     session = ort.InferenceSession(
-        str(models / "isl-live-stgcn.onnx"),
+        str(models / "gesturebridge-words.onnx"),
         session_options,
         providers=["CPUExecutionProvider"],
     )
@@ -125,7 +125,7 @@ def main() -> None:
     parser.add_argument(
         "--image",
         type=Path,
-        default=PREPARED / "references" / "isl-a.jpg",
+        default=PREPARED / "references" / "gesturebridge-letter-a.jpg",
         help="Use a local photo in place of the bundled ISL A reference.",
     )
     parser.add_argument(

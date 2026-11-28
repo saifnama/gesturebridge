@@ -1,54 +1,60 @@
-# Live ISL to text and speech
+# GestureBridge
 
-GestureBridge recognizes Indian Sign Language signs from a webcam and reads an editable transcript aloud. The default **Continuous preview** processes overlapping clips while the camera runs. Setup needs internet access on a fresh install. The bundled recognition and speech models run on the CPU in the browser without an account, API key, or training.
+**Indian Sign Language to text and speech**
 
-## Run the web app
+GestureBridge uses your webcam to recognize selected signs in Indian Sign Language (ISL). It shows the signs as text and can read the text aloud. You can check one word, spell a word letter by letter, or view a draft as you sign.
 
-Use Node.js 22.18 or newer with npm, and a browser with webcam access. Run these commands from the project root, which is `isl-mvp` in the `ISL` workspace.
+The bundled word model has 262 labels. The draft shows detected signs in the order you sign them. It does not translate ISL grammar. Your camera images stay on your device.
 
-```bash
-cd web
-npm ci
-npm run setup
-npm run dev -- --host 127.0.0.1 --port 5173 --strictPort
-```
+![GestureBridge before the camera starts. The screen shows Start camera and the live captions panel.](docs/images/gesturebridge.png)
 
-Open [127.0.0.1:5173](http://127.0.0.1:5173), click **Start camera**, and allow webcam access. The model and camera tracking run in the browser. Stop the local web server with `Ctrl+C`.
+## Start GestureBridge
 
-For a production preview, stop the dev server and run these commands from `web`.
+Use Node.js 24 with npm. Use a browser with webcam access. The first setup needs an internet connection. It downloads the files that the app uses to find hands and recognize signs.
 
-```bash
-npm run build
-npm run preview -- --host 127.0.0.1 --port 5173 --strictPort
-```
+Use Python and [requirements.txt](requirements.txt) for the [optional model tools](docs/model-tools.md).
 
-The built `web/dist` directory can also be served by any static web server. Use localhost or HTTPS for camera access.
+1. Open a terminal.
+2. Run the commands below.
 
-If `npm` is missing and you already have `pnpm`, install dependencies with `pnpm dlx npm@11 ci`. Then use `node scripts/setup-assets.mjs` to prepare the assets and `node node_modules/vite/bin/vite.js` to launch the app.
+   ```bash
+   git clone https://github.com/saifnama/gesturebridge.git
+   cd gesturebridge/web
+   npm ci
+   npm run setup
+   npm run dev -- --host 127.0.0.1 --port 5173 --strictPort
+   ```
 
-## Use the app
+3. Open [127.0.0.1:5173](http://127.0.0.1:5173).
 
-- **Continuous preview** starts with the camera. Keep your face, shoulders, and signing hands in view. Confirmed labels appear in the editable transcript and update the sentence draft. A pause finalizes the phrase and adds it to session history. Use **Pause translation** to keep the camera on and suspend recognition.
-- **Fingerspelling** recognizes held ISL letters A–Z. Open **Fingerspelling example** to compare with the included reference. Hold a letter steady, lower your hands before repeating the same letter, and press **Space** under **Transcript** between words.
-- **Low-light assist** is on by default. It meters the center of the camera image and brightens the input to the tracker when that area is dark. The webcam preview shows the original image. If the app reports very dark conditions, light the front of your face and hands.
-- **Live words** uses 262 distinct labels. Keep your face, shoulders, and signing hands in view. Sign one word and pause briefly. Search **Supported words** to check coverage before trying a sign. **Try one word** → **Check sign** shows possible matches for review. The bundled vocabulary excludes some everyday words, including HELP. Unfamiliar signs can resemble supported signs to the model and produce false matches.
-- **Speak caption** reads the latest draft. **Speak text** reads the edited transcript. **Speak automatically** reads finished phrases in Continuous preview, individual signs in Live words, and completed fingerspelled words. The **Replay** button repeats the most recent playback. The app prefers installed local voices and falls back to Spellophone/eSpeak NG. [Spellophone](https://github.com/Spelling-Creator/spellophone)
-- Choose **Hindi** to translate the English sentence draft using a supported browser's on-device Translator API. The browser may need to download its language model first. English remains available if the browser lacks this capability. [Browser Translator API](https://developer.chrome.com/docs/modern-web-guidance/guides/built-in-ai/translator)
+## Try your first sign
 
-The bundled OpenHands ST-GCN was trained on isolated INCLUDE signs. Overlapping clips help process a turn without button presses, but signs can be missed, misidentified, or repeated when tracking drops. The English draft preserves the order of detected labels with capitalization and punctuation. It does not translate ISL grammar or infer missing words. Recognition accuracy on natural signing and unseen webcam users has yet to be established.
+1. Select **Fingerspelling**.
+2. Open **Try the letter A** to see the handshape.
+3. Select **Start camera**.
+4. Give the browser permission to use the camera.
+5. Hold the handshape in view.
+6. Look for **A** under **Last sign detected**.
+7. Open **Transcript**.
+8. Select **Read transcript aloud** to hear the result.
 
-## Camera and recognition checks
+To try a word, select **One word at a time**. Open **Supported words** to choose a sign. Sign the word and pause.
 
-The app schedules work on incoming video frames when the browser supports it. Camera analysis is capped at 24 frames per second and reduces its rate when tracking is expensive. Model inference runs in a Web Worker. The **tracking FPS** counter counts analyzed frames, so it can differ from the camera's preview rate.
+## Find help
 
-The green dots and lines show the hands detected in the current frame. The overlay smooths small jumps, clears a hand when tracking is lost, and leaves the model's input unsmoothed. Cropped or unusable hand detections are discarded. In modes that use Holistic, the word model keeps MediaPipe's left and right hand assignments, including when the wrists cross. A visible hand skeleton does not confirm that the sign was recognized.
+| If you want to… | Open… |
+| --- | --- |
+| Use each mode or fix a camera problem | [User guide](docs/user-guide.md) |
+| Check a change or serve the production build | [Development guide](docs/development.md) |
+| See how the camera, models, and speech work together | [Architecture](docs/architecture.md) |
+| Check the models or train a custom classifier | [Model tools](docs/model-tools.md) |
 
-The bundled word model scores each rolling clip once and checks for agreement across successive clips. A completed motion uses two views and needs a matching earlier estimate from that motion before adding a caption. When evidence is incomplete or disagrees, check the uncertainty message under the camera. In a Firefox worker-only test on 15 pose windows, median rolling inference dropped from 185 ms to 110 ms. These timings exclude camera processing and the time spent signing.
+## Credits and licenses
 
-If the video opens and green dots appear but text is missing, check the message under the camera. In Fingerspelling, try the reference A. In Live words, check that the sign is in the vocabulary and try the single-word review. If a model is missing, rerun `npm run setup` and rebuild before serving `web/dist`.
+The word model comes from OpenHands. The alphabet model comes from SignLens. The letter A reference comes from RealSign. See [model sources and licenses](web/public/models/gesturebridge-models.md) and the [reference image notice](web/public/references/NOTICE.md).
 
-## Development
+The repository contains license notices for these assets. It has no separate license file for the app code.
 
-From `web`, run `npm run check` for TypeScript, `npm test` for the browser logic tests, and `npm run build` to verify the production bundle.
+## Report a problem
 
-See the [architecture and directory tree](docs/architecture.md) for ownership of the camera, recognition, inference, and output code. See the [model tooling guide](docs/model-tools.md) for optional Python setup with `uv` and `requirements.txt`, dataset extraction, training, and model evaluation.
+Open a [GitHub issue](https://github.com/saifnama/gesturebridge/issues). Include your browser, the mode you used, and the steps that caused the problem.

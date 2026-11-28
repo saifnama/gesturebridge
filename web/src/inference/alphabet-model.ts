@@ -9,8 +9,8 @@ export type PretrainedAlphabet = { model: Model; examples: Example[] };
 
 export async function loadPretrainedLetters(): Promise<PretrainedAlphabet> {
   const [metadata, weights, references] = await Promise.all([
-    fetch("/models/isl-letters.json"), fetch("/models/isl-letters.bin"),
-    fetch("/models/isl-letter-examples.json"),
+    fetch("/models/gesturebridge-alphabet.json"), fetch("/models/gesturebridge-alphabet.bin"),
+    fetch("/models/gesturebridge-alphabet-examples.json"),
   ]);
   if (!metadata.ok || !weights.ok || !references.ok) throw new Error("Alphabet model missing. Run npm run setup.");
   const { classes, shapes } = await metadata.json();

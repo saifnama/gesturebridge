@@ -22,11 +22,12 @@ test("sentence tokens preserve spacing and stop at the end token", () => {
 
 test("sentence turns emit a draft before the pause and a final request once", () => {
   const turn = new SentenceTurn(model.frames);
-  const sample = (time) => ({ time, features: new Float32Array(STREAM_FEATURES).fill(1) });
+  const sample = (time: number) => ({ time, features: new Float32Array(STREAM_FEATURES).fill(1) });
   for (let time = 0; time <= 450; time += 50) turn.observe(sample(time), false, time);
   assert.equal(turn.take(450), undefined);
   for (let time = 500; time <= 1000; time += 50) turn.observe(sample(time), true, time);
   const preview = turn.take(1000);
+  assert.ok(preview);
   assert.equal(preview.final, false);
   assert.equal(preview.mask[0], 1);
   assert.equal(preview.mask[119], 0);
@@ -34,6 +35,7 @@ test("sentence turns emit a draft before the pause and a final request once", ()
   assert.equal(turn.take(1010), undefined);
   turn.observe(sample(1300), false, 1300);
   const final = turn.take(2250);
+  assert.ok(final);
   assert.equal(final.final, true);
   assert.equal(final.mask[10], 0);
   assert.equal(final.mask[12], 1);
@@ -45,6 +47,7 @@ test("sentence turns stay bounded while signing continues", () => {
   const features = new Float32Array(STREAM_FEATURES).fill(2);
   for (let time = 0; time <= 2400; time += 50) turn.observe({ time, features }, true, time);
   const final = turn.take(2400);
+  assert.ok(final);
   assert.equal(final.final, true);
   assert.equal(final.input.length, 32 * STREAM_FEATURES);
   assert.equal(final.mask.filter(Boolean).length, 32);

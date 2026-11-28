@@ -127,7 +127,7 @@ def main() -> int:
 
     try:
         labels = json.loads(
-            (WEB_MODELS / "isl-words.json").read_text(encoding="utf-8")
+            (WEB_MODELS / "gesturebridge-words.json").read_text(encoding="utf-8")
         )["classes"]
         mapping = {
             row["actual_gloss"]: row["normalized_gloss"].replace("_", " ")
@@ -136,7 +136,7 @@ def main() -> int:
         options = ort.SessionOptions()
         options.intra_op_num_threads = 1
         session = ort.InferenceSession(
-            str(WEB_MODELS / "isl-live-stgcn.onnx"),
+            str(WEB_MODELS / "gesturebridge-words.onnx"),
             sess_options=options,
             providers=["CPUExecutionProvider"],
         )

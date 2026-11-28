@@ -63,8 +63,8 @@ def export(net, labels, name):
                "W": np.round(m.weight.detach().numpy().reshape(-1), 5).tolist(),
                "b": np.round(m.bias.detach().numpy(), 5).tolist()} for m in net if isinstance(m, nn.Linear)]
     Path(a.out).mkdir(parents=True, exist_ok=True)
-    json.dump({"labels": labels, "layers": layers}, open(Path(a.out) / f"{name}.json", "w"))
-    print("wrote", Path(a.out) / f"{name}.json")
+    json.dump({"labels": labels, "layers": layers}, open(Path(a.out) / f"gesturebridge-custom-{name}.json", "w"))
+    print("wrote", Path(a.out) / f"gesturebridge-custom-{name}.json")
 
 
 def encode(pairs, labels):

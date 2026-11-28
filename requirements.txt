@@ -1,4 +1,8 @@
-# Optional Python checks for the pretrained webcam app (Python 3.12).
+# Python 3.12. These packages support the optional model tools.
 mediapipe==1.2.3
 numpy==2.5.4
+onnx==1.23.2
 onnxruntime==1.32.0
+opencv-contrib-python==5.1.0.95
+scikit-learn==1.9.1
+torch==2.9.1

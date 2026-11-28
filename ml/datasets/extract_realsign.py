@@ -1,50 +1,121 @@
-"""Images -> letter/digit feature vectors (works for RealSign and similar class-folder datasets).
-Run with python -m ml.datasets.extract_realsign from the project root.
-Layout A: root/{Training,Testing,Validation}/<CLASS>/*.jpg   (RealSign)
-Layout B: root/<CLASS>/*.jpg                                   (flat; all samples go to the training split)"""
+"""Extract letter features from RealSign or a flat class-folder dataset."""
+
 import argparse
+import logging
 from collections import Counter
 from pathlib import Path
-import cv2
-import numpy as np
-import mediapipe as mp
-from mediapipe.tasks import python as mpp
-from mediapipe.tasks.python import vision
-from ml.features import HAND_MODEL, assign, letter_vec
 
-ap = argparse.ArgumentParser()
-ap.add_argument("--root", required=True)
-ap.add_argument("--out", default="data/letters_realsign.npz")
-ap.add_argument("--swap-hands", action="store_true", help="use if the dataset images are mirrored vs your webcam")
-a = ap.parse_args()
+LOGGER = logging.getLogger(__name__)
+IMAGE_EXTENSIONS = {".bmp", ".jpeg", ".jpg", ".png", ".tif", ".tiff", ".webp"}
 
-det = vision.HandLandmarker.create_from_options(vision.HandLandmarkerOptions(
-    base_options=mpp.BaseOptions(model_asset_path=str(HAND_MODEL)),
-    running_mode=vision.RunningMode.IMAGE, num_hands=2))
 
-X, y, split = [], [], []
-seen, ok = Counter(), Counter()
-def split_of(d):
-    n = d.name.lower()
-    return "train" if n.startswith("train") else "test" if n.startswith("test") else "val" if n.startswith("val") else None
+def split_name(folder: Path) -> str | None:
+    """Return the training, test, or validation key for a split folder."""
+    name = folder.name.lower()
+    for prefix in ("train", "test", "val"):
+        if name.startswith(prefix):
+            return prefix
+    return None
 
-top = [d for d in sorted(Path(a.root).iterdir()) if d.is_dir()]
-groups = [(d, split_of(d)) for d in top if split_of(d)] or [(Path(a.root), "train")]   # layout A, else layout B
-for sd, s in groups:
-    for ld in sorted(p for p in sd.iterdir() if p.is_dir()):
-        label = ld.name.strip().upper()
-        for f in sorted(ld.iterdir()):
-            img = cv2.imread(str(f))
-            if img is None:
+
+def discover_images(root: Path) -> list[tuple[str, str, Path]]:
+    """Find class images while preserving RealSign's published data splits.
+
+    Args:
+        root: Dataset directory containing split folders or class folders.
+
+    Returns:
+        Entries containing the split, class name, and image path.
+    """
+    roots = [
+        (group, folder)
+        for folder in sorted(root.iterdir())
+        if folder.is_dir() and (group := split_name(folder))
+    ]
+    samples = []
+    for split, folder in roots or [("train", root)]:
+        for label_dir in sorted(folder.iterdir()):
+            label = label_dir.name.strip().upper()
+            if (not label_dir.is_dir() or label == "LETTERS"
+                    or label.startswith(".")):
                 continue
-            h, w = img.shape[:2]
-            res = det.detect(mp.Image(image_format=mp.ImageFormat.SRGB, data=cv2.cvtColor(img, cv2.COLOR_BGR2RGB)))
+            for path in sorted(label_dir.iterdir()):
+                if (path.is_file() and not path.name.startswith(".")
+                        and path.suffix.lower() in IMAGE_EXTENSIONS):
+                    samples.append((split, label, path))
+    return samples
+
+
+def main() -> None:
+    """List candidate images or extract the detected hands into an archive."""
+    logging.basicConfig(level=logging.INFO, format="%(message)s")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--root", required=True, type=Path)
+    parser.add_argument(
+        "--out", type=Path, default=Path("data/letters_realsign.npz")
+    )
+    parser.add_argument(
+        "--swap-hands", action="store_true", help="Swap hands for mirrored images."
+    )
+    parser.add_argument(
+        "--list", action="store_true",
+        help="List image counts by split and class without extraction.",
+    )
+    args = parser.parse_args()
+    try:
+        samples = discover_images(args.root)
+    except OSError as error:
+        parser.error(str(error))
+    if not samples:
+        parser.error(f"No class images found under {args.root}.")
+    if args.list:
+        counts = Counter((split, label) for split, label, _ in samples)
+        for (split, label), count in sorted(counts.items()):
+            LOGGER.info("%s\t%s\t%d", split, label, count)
+        return
+
+    import cv2
+    import mediapipe as mp
+    import numpy as np
+    from mediapipe.tasks.python import BaseOptions, vision
+
+    from ml.features import HAND_MODEL, assign, letter_vec
+
+    options = vision.HandLandmarkerOptions(
+        base_options=BaseOptions(model_asset_path=str(HAND_MODEL)),
+        running_mode=vision.RunningMode.IMAGE,
+        num_hands=2,
+    )
+    features, labels, splits = [], [], []
+    seen = Counter()
+    detected = Counter()
+    with vision.HandLandmarker.create_from_options(options) as detector:
+        for split, label, path in samples:
+            image = cv2.imread(str(path))
+            if image is None:
+                continue
+            height, width = image.shape[:2]
+            rgb = cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
+            result = detector.detect(
+                mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)
+            )
             seen[label] += 1
-            v = letter_vec(*assign(res, w, h, a.swap_hands))
-            if v is not None:
-                ok[label] += 1; X.append(v); y.append(label); split.append(s)
-Path(a.out).parent.mkdir(parents=True, exist_ok=True)
-np.savez_compressed(a.out, X=np.array(X), y=np.array(y), split=np.array(split))
-print("saved", len(X), "samples ->", a.out)
-for k in sorted(seen):
-    print(f"{k}: detected {ok[k]}/{seen[k]} ({100 * ok[k] / max(seen[k], 1):.0f}%)")
+            hands = assign(result, width, height, args.swap_hands)
+            vector = letter_vec(*hands)
+            if vector is not None:
+                detected[label] += 1
+                features.append(vector)
+                labels.append(label)
+                splits.append(split)
+    args.out.parent.mkdir(parents=True, exist_ok=True)
+    np.savez_compressed(
+        args.out, X=np.array(features), y=np.array(labels),
+        split=np.array(splits),
+    )
+    LOGGER.info("Saved %d samples to %s", len(features), args.out)
+    for label, count in sorted(seen.items()):
+        LOGGER.info("%s: detected %d/%d", label, detected[label], count)
+
+
+if __name__ == "__main__":
+    main()

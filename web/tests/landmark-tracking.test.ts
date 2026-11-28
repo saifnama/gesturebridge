@@ -21,10 +21,12 @@ test("overlay smooths small shifts and moves promptly when a hand moves quickly"
   overlay.update([first, undefined], 0);
   const slightMovement = keypoints(0.454);
   const [smoothed] = overlay.update([slightMovement, undefined], 42);
+  assert.ok(smoothed);
   assert.ok(smoothed[0].x > first[0].x && smoothed[0].x < slightMovement[0].x);
   const fastMovement = keypoints(0.74);
-  assert.deepEqual(overlay.update([fastMovement, undefined], 84)[0].map(point => point.x),
-    fastMovement.map(point => point.x));
+  const [fast] = overlay.update([fastMovement, undefined], 84);
+  assert.ok(fast);
+  assert.deepEqual(fast.map(point => point.x), fastMovement.map(point => point.x));
 });
 
 test("overlay clears each missing hand immediately and does not reuse stale points", () => {
@@ -33,6 +35,7 @@ test("overlay clears each missing hand immediately and does not reuse stale poin
   overlay.update([left, right], 20);
   const [missing, visible] = overlay.update([undefined, right], 60);
   assert.equal(missing, undefined);
+  assert.ok(visible);
   assert.equal(visible.length, right.length);
   assert.equal(overlay.update([left, right], 100)[0], left);
   const current = keypoints(0.205);

@@ -41,7 +41,7 @@ test("a completed clip requires corroboration from the same motion", () => {
 test("CTC joins evidence over overlapping frames without replaying tokens", () => {
   const reader = new CtcPrefix();
   const labels = ["<blank>", "HELLO", "HELP"];
-  const frames = (...indices) => indices.map(index => ({ index, score: 0.95 }));
+  const frames = (...indices: number[]) => indices.map(index => ({ index, score: 0.95 }));
   assert.deepEqual(reader.consume(frames(0, 1, 1), 0, 60, labels), [{ ...hello, score: 0.95 }]);
   assert.deepEqual(reader.consume(frames(1, 1, 1, 0, 1), 60, 60, labels), []);
   assert.deepEqual(reader.consume(frames(1, 1, 2, 2), 300, 60, labels), [
@@ -57,11 +57,12 @@ test("English drafts preserve recognized order and finalize punctuation", () => 
 });
 
 test("stream input normalizes shoulders and masks absent hands, face and time steps", () => {
-  const body = Array.from({ length: 33 }, () => ({ x: 0.5, y: 0.4, z: 0 }));
+  const body: Parameters<typeof streamFrame>[0] = Array.from({ length: 33 }, () => ({ x: 0.5, y: 0.4, z: 0 }));
   body[11].x = 0.25;
   body[12].x = 0.75;
   const left = Array.from({ length: 21 }, () => ({ x: 0.75, y: 0.4, z: 0 }));
   const frame = streamFrame(body, left, [], [], 2000);
+  assert.ok(frame);
   assert.equal(frame.features.length, 380);
   assert.deepEqual([...frame.features.slice(44, 48)], [-0.5, 0, 0, 1]);
   assert.deepEqual([...frame.features.slice(132, 136)], [0.5, 0, 0, 1]);

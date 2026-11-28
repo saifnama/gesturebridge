@@ -4,28 +4,39 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#ffffff">
-  <title>GestureBridge | Live ISL</title>
+  <title>GestureBridge | Indian Sign Language to text and speech</title>
   <link rel="stylesheet" href="/src/styles/app.css">
 </head>
 <body>
 <header class="masthead">
   <div class="container masthead-inner">
-    <p class="wordmark">Gesture<span>Bridge</span></p>
-    <p class="privacy-note">On-device processing</p>
+    <p class="wordmark">GestureBridge</p>
+    <div class="masthead-actions">
+      <p class="privacy-note">Video stays on your device</p>
+      <div class="project-help" id="project-help">
+        <button class="help-button" id="help-button" type="button"
+          aria-label="About GestureBridge" aria-expanded="false" aria-controls="help-panel">?</button>
+        <section class="help-panel" id="help-panel" aria-labelledby="help-title" hidden>
+          <h2 id="help-title">About GestureBridge</h2>
+          <p>Sign to your camera. GestureBridge puts the signs it recognizes into a caption you can read or hear.</p>
+          <p>New to the app? Select <strong>Fingerspelling</strong> and open <strong>Try the letter A</strong>.</p>
+        </section>
+      </div>
+    </div>
   </div>
 </header>
 
 <main class="container" data-mode="stream">
   <header class="page-heading">
     <div>
-      <h1>Live ISL translator</h1>
-      <p>Indian Sign Language to text and speech</p>
+      <h1>Indian Sign Language to text</h1>
+      <p>Sign to your camera. Read the signs it recognizes or hear them aloud.</p>
     </div>
     <label class="mode-control" for="recognition-mode">
-      <span>Recognition mode</span>
+      <span>What are you signing?</span>
       <select id="recognition-mode">
-        <option value="stream">Continuous preview</option>
-        <option value="words">Live words</option>
+        <option value="stream">Signs in sequence</option>
+        <option value="words">One word at a time</option>
         <option value="letters">Fingerspelling</option>
         <option value="phrases">Custom phrases</option>
       </select>
@@ -55,6 +66,7 @@
         <details id="camera-options" class="camera-options">
           <summary>Camera settings</summary>
           <label class="checkbox"><input id="low-light" type="checkbox" checked> Low-light assist</label>
+          <label class="checkbox"><input id="show-landmarks" type="checkbox" checked> Show tracking dots</label>
           <p id="fps" class="muted"></p>
         </details>
       </div>
@@ -67,7 +79,7 @@
     <section class="output" aria-label="Translation">
       <div id="stream-panel">
         <div class="section-heading">
-          <h2 id="sentence-title">Live caption draft</h2>
+          <h2 id="sentence-title">Live sign captions</h2>
           <label for="output-language" class="sr-only">Caption language</label>
           <select id="output-language">
             <option value="en">English</option>
@@ -77,20 +89,20 @@
         <div class="caption">
           <div class="caption-text">
             <p id="sentence" aria-live="polite"></p>
-            <p class="caption-empty">Captions appear here as you sign.</p>
+            <p class="caption-empty">Sign in view of the camera to see your first caption.</p>
           </div>
-          <button id="speak-caption" type="button" disabled>Speak caption</button>
+          <button id="speak-caption" type="button" disabled>Read caption aloud</button>
         </div>
         <p id="translation-status" class="muted" role="status"></p>
-        <p id="stream-model" class="muted">The preview displays recognized signs in signing order.</p>
+        <p id="stream-model" class="muted">The preview shows the signs it recognizes in the order you sign.</p>
       </div>
 
       <div class="sign-output">
-        <div class="section-heading"><h2 id="latest-title">Latest detected sign</h2></div>
+        <div class="section-heading"><h2 id="latest-title">Last sign detected</h2></div>
         <div class="caption">
           <div class="caption-text">
             <p id="big" aria-live="polite"></p>
-            <p class="caption-empty">Recognized signs appear here.</p>
+            <p class="caption-empty">Your most recent match appears here.</p>
           </div>
         </div>
       </div>
@@ -100,7 +112,7 @@
         <div id="word-options" class="row" aria-label="Possible word matches"></div>
         <div id="word-instructions" hidden>
           <p class="muted">Sign one word at a time and pause briefly.</p>
-          <button type="button" id="capture-word" disabled>Try one word</button>
+          <button type="button" id="capture-word" disabled>Check one sign</button>
         </div>
       </div>
 
@@ -108,10 +120,10 @@
         <details id="transcript-details">
           <summary>Transcript</summary>
           <div class="detail-body">
-            <label for="out" id="transcript-title">Edit detected words</label>
-            <textarea id="out" rows="3" spellcheck="false" placeholder="Recognized signs appear here"></textarea>
+            <label for="out" id="transcript-title">Edit the transcript</label>
+            <textarea id="out" rows="3" spellcheck="false" placeholder="As you sign, the app adds text here."></textarea>
             <div class="row">
-              <button id="say" type="button" disabled>Speak text</button>
+              <button id="say" type="button" disabled>Read transcript aloud</button>
               <button id="space" type="button">Space</button>
               <button id="bs" type="button" disabled>Backspace</button>
               <button id="clr" type="button" disabled>Clear</button>
@@ -136,15 +148,15 @@
           <div class="detail-body">
             <label for="word-search" class="sr-only">Search supported words</label>
             <input id="word-search" type="search" placeholder="Search supported words" disabled>
-            <p id="vocabulary" class="muted">Start the camera to load the vocabulary.</p>
+            <p id="vocabulary" class="muted">Start the camera to open the word list.</p>
             <p id="candidate" class="muted"></p>
           </div>
         </details>
 
         <details id="letter-guide" hidden>
-          <summary>Fingerspelling example</summary>
+          <summary>Try the letter A</summary>
           <div class="detail-body">
-            <img src="/references/isl-a.jpg" alt="Two-handed ISL fingerspelling handshape for A" width="331" height="253" loading="lazy">
+            <img src="/references/gesturebridge-letter-a.jpg" alt="Two-handed ISL fingerspelling handshape for A" width="331" height="253" loading="lazy">
             <p class="muted">Hold the handshape for A until the letter appears. Lower your hands before repeating it.</p>
           </div>
         </details>
@@ -152,7 +164,7 @@
         <details>
           <summary>Session history</summary>
           <div class="detail-body">
-            <p id="history-empty" class="muted">Finished phrases appear here.</p>
+            <p id="history-empty" class="muted">Pause after signing to save a caption here.</p>
             <ol id="history"></ol>
           </div>
         </details>

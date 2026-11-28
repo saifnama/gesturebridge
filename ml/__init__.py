@@ -1,1 +1,1 @@
-"""Offline tooling for GestureBridge models."""
+"""Offline tooling for gesturebridge models."""

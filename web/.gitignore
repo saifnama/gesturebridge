@@ -4,6 +4,6 @@
 /public/ort/
 /public/espeak-ng-data/
 /public/models/*
-!/public/models/isl-live-stgcn.onnx
-!/public/models/ISL-MODEL.md
+!/public/models/gesturebridge-words.onnx
+!/public/models/gesturebridge-models.md
 !/public/models/OpenHands-LICENSE.txt

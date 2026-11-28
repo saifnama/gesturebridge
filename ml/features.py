@@ -5,8 +5,8 @@ from ml.paths import WEB_MODELS
 
 T = 16
 POSE_IDX = [11, 12, 13, 14, 15, 16]
-HAND_MODEL = WEB_MODELS / "hand_landmarker.task"
-POSE_MODEL = WEB_MODELS / "pose_landmarker_lite.task"
+HAND_MODEL = WEB_MODELS / "gesturebridge-hand-tracker.task"
+POSE_MODEL = WEB_MODELS / "gesturebridge-pose-tracker.task"
 
 
 def assign(res, w, h, swap=False):

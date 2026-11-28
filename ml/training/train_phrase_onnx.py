@@ -65,14 +65,14 @@ net.load_state_dict(best); net.eval()
 print(f"phrases GRU: {C} classes {labels}, val acc {bacc:.3f} (random split: test live!)")
 
 out = Path(a.out); out.mkdir(parents=True, exist_ok=True)
-path = out / "phrases.onnx"
+path = out / "gesturebridge-custom-phrases.onnx"
 kw = dict(input_names=["x"], output_names=["logits"], dynamic_axes={"x": {0: "batch"}, "logits": {0: "batch"}}, opset_version=17)
 dummy = torch.zeros(1, T, D)
 try:
     torch.onnx.export(net, dummy, str(path), dynamo=False, **kw)   # legacy exporter: no extra dependencies
 except TypeError:
     torch.onnx.export(net, dummy, str(path), **kw)
-json.dump(labels, open(out / "phrases.labels.json", "w"))
+json.dump(labels, open(out / "gesturebridge-custom-phrases.labels.json", "w"))
 
 # parity check: ONNX Runtime output must equal PyTorch
 import onnxruntime as ort

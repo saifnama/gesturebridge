@@ -1,50 +1,50 @@
 # GestureBridge architecture
 
-GestureBridge is a static Vite app. Webcam frames, recognition, and speech are processed on the user's device. Python tools prepare data, train optional checkpoints, and evaluate model files independently of the running app.
+GestureBridge is a static web app. The browser controls the camera and runs the models. Python tools prepare datasets, train optional models, and check model output.
 
-## Repository layout
+The web app, setup script, and web tests use TypeScript. Vite converts the web app to JavaScript for the browser. Node.js runs the setup script and web tests directly.
+
+## Repository structure
 
 ```text
-.
+gesturebridge/
 ├── README.md
 ├── docs/
-│   ├── architecture.md
-│   └── model-tools.md
 ├── ml/
-│   ├── datasets/           # RealSign and INCLUDE landmark extraction
-│   ├── evaluation/         # Runtime checks, coverage, and model comparisons
-│   ├── training/           # MLP and GRU training and export
-│   ├── features.py         # Python implementation of the custom feature format
-│   ├── paths.py            # Shared paths to browser assets
-│   └── requirements.txt    # Additional training dependencies
-├── requirements.txt        # Optional Python checks
+│   ├── datasets/
+│   ├── evaluation/
+│   ├── training/
+│   └── tests/
+├── requirements.txt
 └── web/
-    ├── index.html          # UI markup and browser entry
     ├── public/
-    │   ├── models/         # Bundled checkpoint, model notices, staged weights
-    │   └── references/     # Reference handshape and attribution
-    ├── scripts/            # Asset staging and checksum verification
+    │   ├── models/
+    │   └── references/
+    ├── scripts/
     ├── src/
-    │   ├── main.ts         # Camera, mode, and recognition lifecycle
-    │   ├── dom.ts          # Shared typed element lookup
-    │   ├── camera/         # Frame pacing, low light, landmarks, drawing
-    │   ├── recognition/    # Feature formats and temporal decoding
-    │   ├── inference/      # Model loaders, worker, classifier implementations
-    │   ├── output/         # Captions, history, translation, and speech
+    │   ├── main.ts
+    │   ├── camera/
+    │   ├── recognition/
+    │   ├── inference/
+    │   ├── output/
     │   └── styles/
-    └── tests/              # Node tests for browser modules
+    └── tests/
 ```
 
-## Runtime flow
+## Data flow
 
-1. [The app entry point](../web/src/main.ts) opens the camera, manages the active tracker and recognition mode, and routes frames to the active recognizer.
-2. [Camera modules](../web/src/camera/) control frame pacing and exposure, validate the detected hands, and draw the landmark overlay. Recognition consumes the detector's validated landmarks.
-3. [Recognition modules](../web/src/recognition/) convert landmarks to the active model's feature format. The word features and streaming features represent different model inputs. Keep the [Python custom features](../ml/features.py) in sync with the [browser custom features](../web/src/recognition/custom-features.ts) when changing the custom classifier format.
-4. [Inference modules](../web/src/inference/) classify prepared inputs. The recognition worker runs ONNX inference for continuous preview and live words. Fingerspelling and custom phrases use their existing local classifiers.
-5. [Output modules](../web/src/output/) display captions and history, manage on-device Hindi translation, and play speech using local voices or the offline synthesizer. The entry point coordinates transcript editing with recognition state.
+1. The app opens the webcam. The selected mode starts the applicable MediaPipe tracker.
+2. The camera module limits the tracking frame rate. Low-light assist adjusts brightness for tracking. The app draws the hand points on the preview.
+3. The recognition module changes the tracked points into model input.
+4. The ONNX worker checks the input for word and continuous modes. The app checks letters and custom phrases locally.
+5. The output module shows the text. It uses a local voice or the offline speech model for speech.
 
-## Asset and tool boundaries
+The [TypeScript feature code](../web/src/recognition/custom-features.ts) and the [Python feature code](../ml/features.py) use the same format for custom models.
 
-From `web`, `npm run setup` verifies the committed word checkpoint and stages the remaining models, WebAssembly runtimes, and speech assets under `public/`. Runtime asset URLs stay under `/models/`, `/references/`, `/wasm/`, `/ort/`, and `/espeak-ng-data/`. Vite copies these assets into the static build. Keep local models in `web/public/models` when adding custom classifiers.
+## Assets
 
-Run Python tools from the repository root with `python -m ml.<group>.<tool>`. Their shared asset paths resolve relative to the repository. See [model tools](model-tools.md) for commands and the model input and output contracts.
+Run `npm run setup` from `web`. The setup script checks the word model and prepares the other assets. It checks the downloaded tracker and alphabet files with SHA-256.
+
+The build copies `web/public` into `web/dist`. The browser loads the models from `/models/`. It loads references from `/references/`.
+
+Keep the optional model files in `web/public/models`. See the [model tools guide](model-tools.md).
