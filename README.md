@@ -2,17 +2,15 @@
 
 **Indian Sign Language to text and speech**
 
-GestureBridge uses your webcam to recognize selected signs in Indian Sign Language (ISL). It shows the signs as text and can read the text aloud. You can check one word, spell a word letter by letter, or view a draft as you sign.
+GestureBridge uses your camera to recognize ISL letters and words. It shows the result as text and can read it aloud. The camera images stay on your device.
 
-The bundled word model has 262 labels. The draft shows detected signs in the order you sign them. It does not translate ISL grammar. Your camera images stay on your device.
+The included word model has 262 labels. **Signs in sequence** displays the signs in the order that the app recognizes them. The included model does not translate ISL grammar.
 
-![GestureBridge before the camera starts. The screen shows Start camera and the live captions panel.](docs/images/gesturebridge.png)
+![GestureBridge with the camera off. The screen shows Start camera and the result panel.](docs/images/gesturebridge.png)
 
 ## Start GestureBridge
 
-Use Node.js 24 with npm. Use a browser with webcam access. The first setup needs an internet connection. It downloads the files that the app uses to find hands and recognize signs.
-
-Use Python and [requirements.txt](requirements.txt) for the [optional model tools](docs/model-tools.md).
+Use Node.js 24 with npm. Use a browser that has access to your camera. The first setup needs an internet connection to get the model files.
 
 1. Open a terminal.
 2. Run the commands below.
@@ -25,36 +23,51 @@ Use Python and [requirements.txt](requirements.txt) for the [optional model tool
    npm run dev -- --host 127.0.0.1 --port 5173 --strictPort
    ```
 
-3. Open [127.0.0.1:5173](http://127.0.0.1:5173).
+3. Open [127.0.0.1:5173](http://127.0.0.1:5173) in the browser.
 
-## Try your first sign
+### Start with Bun
 
-1. Select **Fingerspelling**.
-2. Open **Try the letter A** to see the handshape.
+If Bun is installed, you can use it for setup and to start the app. From `gesturebridge/web`, run these commands before you open the app.
+
+```bash
+bun install
+bun run --bun setup
+bun run --bun dev --host 127.0.0.1 --port 5173 --strictPort
+```
+
+## Recognize the letter A
+
+1. Select **Fingerspelling** in **Mode**.
+2. Open **Try the letter A** to see the hand position.
 3. Select **Start camera**.
 4. Give the browser permission to use the camera.
-5. Hold the handshape in view.
-6. Look for **A** under **Last sign detected**.
-7. Open **Transcript**.
-8. Select **Read transcript aloud** to hear the result.
+5. Hold the hand position in view.
+6. Look for **A** in the result panel.
+7. To hear the result, select **Read aloud**.
 
-To try a word, select **One word at a time**. Open **Supported words** to choose a sign. Sign the word and pause.
+To try words, select **One word at a time**. Open **Supported words** in **Session tools**. Make a sign from the list. Pause briefly after the sign. See the [user guide](docs/user-guide.md) for camera and speech controls.
 
-## Find help
+## Word recognition test
 
-| If you want to… | Open… |
+The word model gave the correct first result on **749 of 816 saved test clips (91.8%)**. It recognized **258 of its 262 labels** at least once. This test used saved landmarks. Webcam accuracy remains unverified. See the [test procedure](docs/model-tools.md#audit-word-recognition).
+
+## Project documentation
+
+| Document | Contents |
 | --- | --- |
-| Use each mode or fix a camera problem | [User guide](docs/user-guide.md) |
-| Check a change or serve the production build | [Development guide](docs/development.md) |
-| See how the camera, models, and speech work together | [Architecture](docs/architecture.md) |
-| Check the models or train a custom classifier | [Model tools](docs/model-tools.md) |
+| [User guide](docs/user-guide.md) | Camera controls, recognition modes, speech, and troubleshooting |
+| [Development guide](docs/development.md) | Tests and production build |
+| [Architecture](docs/architecture.md) | App modules and data flow |
+| [Model tools](docs/model-tools.md) | Dataset preparation, model training, and model checks |
+
+The optional model tools use Python and the packages in [requirements.txt](requirements.txt).
 
 ## Credits and licenses
 
-The word model comes from OpenHands. The alphabet model comes from SignLens. The letter A reference comes from RealSign. See [model sources and licenses](web/public/models/gesturebridge-models.md) and the [reference image notice](web/public/references/NOTICE.md).
+OpenHands supplies the word model. SignLens supplies the alphabet model. RealSign supplies the reference image for the letter A. [Model sources and licenses](web/public/models/gesturebridge-models.md) · [Reference image notice](web/public/references/NOTICE.md)
 
-The repository contains license notices for these assets. It has no separate license file for the app code.
+The repository includes license notices for these files. The app code has no separate license file.
 
 ## Report a problem
 
-Open a [GitHub issue](https://github.com/saifnama/gesturebridge/issues). Include your browser, the mode you used, and the steps that caused the problem.
+Open a GitHub issue. Include the browser name, the recognition mode, and the steps that cause the problem. [GitHub issues](https://github.com/saifnama/gesturebridge/issues)

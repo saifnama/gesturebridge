@@ -1,4 +1,4 @@
-import { Pred } from "./mlp";
+import type { Pred } from "./mlp.ts";
 
 export interface Knn { X: Float32Array[]; y: string[]; thr: number; k: number }
 const d2 = (a: Float32Array, b: Float32Array) => { let s = 0; for (let i = 0; i < a.length; i++) { const t = a[i] - b[i]; s += t * t; } return s; };
@@ -22,10 +22,32 @@ export function buildKnn(rows: { label: string; v: number[] }[], rejectFactor = 
 }
 
 export function predictKnn(m: Knn, x: Float32Array): Pred {
-  const ds = m.X.map((s, i) => ({ d: Math.sqrt(d2(s, x)), l: m.y[i] })).sort((p, q) => p.d - q.d);
-  if (ds[0].d > m.thr) return { label: "_idle", conf: 1, top: [{ label: "(no match)", p: 1 }] };
-  const score: Record<string, number> = {}; let tot = 0;
-  for (const n of ds.slice(0, m.k)) { const w = 1 / (n.d + 1e-6); score[n.l] = (score[n.l] || 0) + w; tot += w; }
-  const top = Object.entries(score).map(([label, s]) => ({ label, p: s / tot })).sort((p, q) => q.p - p.p).slice(0, 3);
+  const count = Math.min(m.k, m.X.length);
+  const distances = new Float64Array(count).fill(Infinity);
+  const indices = new Uint32Array(count);
+  for (let i = 0; i < m.X.length; i++) {
+    const distance = d2(m.X[i], x);
+    let position = count - 1;
+    if (distance >= distances[position]) continue;
+    // Keep the original sample order when distances tie.
+    while (position > 0 && distance < distances[position - 1]) {
+      distances[position] = distances[position - 1];
+      indices[position] = indices[position - 1];
+      position--;
+    }
+    distances[position] = distance;
+    indices[position] = i;
+  }
+  if (Math.sqrt(distances[0]) > m.thr) return { label: "_idle", conf: 1, top: [{ label: "(no match)", p: 1 }] };
+  const scores = new Map<string, number>();
+  let total = 0;
+  for (let i = 0; i < count; i++) {
+    const label = m.y[indices[i]];
+    const weight = 1 / (Math.sqrt(distances[i]) + 1e-6);
+    scores.set(label, (scores.get(label) ?? 0) + weight);
+    total += weight;
+  }
+  const top = Array.from(scores, ([label, score]) => ({ label, p: score / total }))
+    .sort((a, b) => b.p - a.p).slice(0, 3);
   return { label: top[0].label, conf: top[0].p, top };
 }

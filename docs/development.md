@@ -1,6 +1,6 @@
 # Develop GestureBridge
 
-Complete the [installation steps](../README.md#start-gesturebridge) first. Use Node.js 24 for setup. Node.js 22.18 can also run the project commands. On that version, npm can show a warning about the speech package.
+Complete the [setup procedure](../README.md#start-gesturebridge) first. Use Node.js 24 for setup. Node.js 22.18 can also run the project commands. On that version, npm can show a warning about the speech package.
 
 ## Check a web change
 
@@ -12,47 +12,62 @@ npm test
 npm run build
 ```
 
-The first command checks the TypeScript types in the app, setup script, and web tests. The second command runs the web tests. Vite puts the build in `web/dist`.
+The first command checks the TypeScript types. The second command runs the web tests. The third command puts the production build in `web/dist`.
 
 ## Preview the production build
 
-1. Stop the development server if it uses port 5173.
-2. Run `npm run build` from `web` if you did not build the app.
-3. Run the preview command below from `web`.
+1. If the development server uses port 5173, stop it.
+2. If you did not build the app, run `npm run build` from `web`.
+3. Run the command below from `web`.
+
+   ```bash
+   npm run preview -- --host 127.0.0.1 --port 5173 --strictPort
+   ```
+
 4. Open [127.0.0.1:5173](http://127.0.0.1:5173).
 5. Select **Start camera**.
 
-```bash
-npm run preview -- --host 127.0.0.1 --port 5173 --strictPort
-```
-
-Use localhost or HTTPS when you serve `web/dist` from another server.
+If you serve `web/dist` from another server, use localhost or HTTPS.
 
 ## Check a Python change
 
-Follow the [Python setup steps](model-tools.md#set-up-the-python-environment). Run the command below from the repository root.
+1. Complete the [Python setup procedure](model-tools.md#set-up-the-python-environment).
+2. Run these commands from the repository root.
 
-```bash
-python -m unittest discover -s ml/tests
-python -m ml.evaluation.check_feature_parity
-```
+   ```bash
+   uvx ruff check ml
+   uvx ruff format --check ml
+   uvx ty check --python .venv ml
+   python -m unittest discover -s ml/tests
+   python -m ml.evaluation.check_feature_parity
+   ```
 
-The feature check gives the same landmark data to Python and TypeScript. It compares custom letter and phrase model inputs. It checks both hand slots, missing hands, invalid shoulders, and the 16-frame phrase sample.
+To check one file, replace `ml` in the first three commands with the file path. The project settings use Python 3.12 and a line length of 88 characters.
+
+The feature check gives the same landmarks to Python and TypeScript. It compares the inputs that they give to the custom letter and phrase models. It checks missing hands, invalid shoulders, and the 16-frame phrase input.
 
 ## Check recognition with a webcam
 
-1. Record the browser, device, model, and lighting. Use a test signer whose samples are absent from the training data if you can verify this.
-2. Open **Fingerspelling**. Try each letter five times. Lower your hands between attempts.
-3. Open **One word at a time**. Select words from **Supported words**. Try each word five times. Pause between attempts.
-4. For each attempt, record the expected sign, the text that appeared, and the time from the end of the sign to the text. Record misses and wrong signs separately.
-5. In each mode, spend 60 seconds without signing. Rest your hands, talk, or reach for the mouse. Count signs that the app adds by error.
-6. Repeat the same signs in dim light. Record whether **Low-light assist** is on. If you compare its settings, keep the camera position and the room light the same.
-7. Clear **Show tracking dots**. Check that recognition can still add text. Turn the dots back on and check that they return.
+1. Record the browser, device, model, and lighting.
+2. If possible, use a signer who did not supply training samples.
+3. Select **Fingerspelling**.
+4. Try each letter five times.
+5. Lower your hands between attempts.
+6. Select **One word at a time**.
+7. Open **Supported words** in **Session tools**.
+8. Try each selected word five times.
+9. Pause between attempts.
 
-Use the results to find signs that the app often confuses. Keep webcam results separate from results on saved landmarks.
+For each attempt, record the expected sign, the result, and the time from the end of the sign to the result. Record missed signs and incorrect results separately.
+
+For each mode, spend 60 seconds without making signs. Count the results that the app shows during that time.
+
+Repeat the test in dim light. Record if **Low-light assist** is on. To compare settings, use the same camera position and light level.
+
+Clear **Show tracking dots**. Check that the app can still recognize signs. Select **Show tracking dots**. Check that the dots appear again.
+
+Keep camera test results separate from results for saved landmarks.
 
 ## Send a change
 
-Keep model input and output names in agreement with the loaders. Update the docs when you change a command or a control. Include the check results in your pull request.
-
-See the [architecture guide](architecture.md) to find the files for each part of the app.
+Use the same input and output names in the model and the code that loads it. If you change a command or a control, update the documentation. Include the test results in the pull request. [Architecture](architecture.md)

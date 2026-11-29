@@ -6,20 +6,45 @@ import json
 import logging
 import pickle
 from collections import Counter
+from collections.abc import Iterator
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from time import perf_counter
-from typing import Any
 
 import numpy as np
-import onnxruntime as ort
 from numpy.typing import NDArray
 
+from ml.evaluation.word_model import load_labels, validate_logits, word_session
 from ml.paths import WEB_MODELS
 
 JOINTS = [
-    0, 2, 5, 11, 12, 13, 14, 33, 37, 38, 41, 42, 45, 46, 49, 50,
-    53, 54, 58, 59, 62, 63, 66, 67, 70, 71, 74,
+    0,
+    2,
+    5,
+    11,
+    12,
+    13,
+    14,
+    33,
+    37,
+    38,
+    41,
+    42,
+    45,
+    46,
+    49,
+    50,
+    53,
+    54,
+    58,
+    59,
+    62,
+    63,
+    66,
+    67,
+    70,
+    71,
+    74,
 ]
 LOGGER = logging.getLogger(__name__)
 
@@ -36,7 +61,7 @@ class Coverage:
 class PoseUnpickler(pickle.Unpickler):
     """Read the NumPy arrays referenced by the INCLUDE archive."""
 
-    def find_class(self, module: str, name: str) -> Any:
+    def find_class(self, module: str, name: str) -> object:
         """Resolve the NumPy globals used to store pose arrays.
 
         Args:
@@ -50,9 +75,14 @@ class PoseUnpickler(pickle.Unpickler):
             pickle.UnpicklingError: The pose file references another global.
         """
         numpy_types = module == "numpy" and name in {"ndarray", "dtype"}
-        numpy_array = module in {
-            "numpy.core.multiarray", "numpy._core.multiarray",
-        } and name == "_reconstruct"
+        numpy_array = (
+            module
+            in {
+                "numpy.core.multiarray",
+                "numpy._core.multiarray",
+            }
+            and name == "_reconstruct"
+        )
         if numpy_types or numpy_array:
             return super().find_class(module, name)
         raise pickle.UnpicklingError(f"Unexpected global {module}.{name}")
@@ -72,20 +102,36 @@ def pose_input(path: Path, pad_frames: int) -> NDArray[np.float32]:
         ValueError: Pose dimensions or normalization references are invalid.
     """
     with path.open("rb") as source:
-        pose = PoseUnpickler(source).load()
-    keypoints = pose["keypoints"]
-    if keypoints.ndim != 3 or keypoints.shape[1:] != (75, 3):
+        pose: object = PoseUnpickler(source).load()
+    if not isinstance(pose, dict):
+        raise ValueError(f"Expected pose metadata in {path}")
+    keypoints: object = pose.get("keypoints")
+    if (
+        not isinstance(keypoints, np.ndarray)
+        or keypoints.ndim != 3
+        or keypoints.shape[1:] != (75, 3)
+    ):
         raise ValueError(f"Unexpected keypoints shape in {path}")
-    height, width = pose["vid_shape"][:2]
-    if height <= 0 or width <= 0 or len(keypoints) < 2:
+    dimensions: object = pose.get("vid_shape")
+    if not isinstance(dimensions, (tuple, list, np.ndarray)) or len(dimensions) < 2:
+        raise ValueError(f"Invalid clip dimensions in {path}")
+    height, width = dimensions[:2]
+    if not (
+        isinstance(height, (int, float, np.integer, np.floating))
+        and isinstance(width, (int, float, np.integer, np.floating))
+        and np.isfinite([height, width]).all()
+        and height > 0
+        and width > 0
+        and len(keypoints) >= 2
+    ):
         raise ValueError(f"Invalid clip dimensions in {path}")
     points = np.asarray(keypoints[:, JOINTS, :2], dtype=np.float32)
-    # The pose archive stores x scaled by height and y scaled by width.
+    # ! The pose archive stores x scaled by height and y scaled by width.
     points /= np.array([height, width], dtype=np.float32)
     shoulders = points[:, [3, 4]]
     center = shoulders.mean(axis=(0, 1))
     scale = np.linalg.norm(shoulders[:, 0] - shoulders[:, 1], axis=1).mean()
-    if not np.isfinite(points).all() or scale <= 0:
+    if not np.isfinite(points).all() or not np.isfinite(scale) or scale <= 0:
         raise ValueError(f"Invalid shoulder reference in {path}")
     normalized = (points - center) / scale
     tensor = normalized.transpose(2, 0, 1)[None]
@@ -103,8 +149,15 @@ def read_rows(path: Path) -> list[dict[str, str]]:
     Returns:
         Records keyed by their column names.
     """
+    return list(_rows(path))
+
+
+def _rows(path: Path) -> Iterator[dict[str, str]]:
     with path.open(newline="", encoding="utf-8-sig") as source:
-        return list(csv.DictReader(source))
+        for number, row in enumerate(csv.DictReader(source), start=2):
+            if None in row or not all(isinstance(value, str) for value in row.values()):
+                raise ValueError(f"{path}:{number}: incomplete CSV record.")
+            yield row
 
 
 def main() -> int:
@@ -126,29 +179,19 @@ def main() -> int:
         parser.error("Sample limits and padding must be nonnegative.")
 
     try:
-        labels = json.loads(
-            (WEB_MODELS / "gesturebridge-words.json").read_text(encoding="utf-8")
-        )["classes"]
+        labels = load_labels(WEB_MODELS / "gesturebridge-words.json")
         mapping = {
             row["actual_gloss"]: row["normalized_gloss"].replace("_", " ")
-            for row in read_rows(args.mapping)
+            for row in _rows(args.mapping)
         }
-        options = ort.SessionOptions()
-        options.intra_op_num_threads = 1
-        session = ort.InferenceSession(
-            str(WEB_MODELS / "gesturebridge-words.onnx"),
-            sess_options=options,
-            providers=["CPUExecutionProvider"],
-        )
+        session = word_session(WEB_MODELS / "gesturebridge-words.onnx")
         vocabulary = list(dict.fromkeys(labels))
-        label_indices = {
-            label: index for index, label in enumerate(vocabulary)
-        }
+        label_indices = {label: index for index, label in enumerate(vocabulary)}
         output_indices = np.array([label_indices[label] for label in labels])
         coverage = {label: Coverage() for label in vocabulary}
         confusions: Counter[tuple[str, str]] = Counter()
         durations: list[float] = []
-        for row in read_rows(args.split):
+        for row in _rows(args.split):
             expected = mapping[row["Word"]]
             stats = coverage[expected]
             if 0 < args.samples_per_word <= stats.evaluated:
@@ -159,9 +202,10 @@ def main() -> int:
                 continue
             input_tensor = pose_input(path, args.pad_frames)
             start = perf_counter()
-            logits, = session.run(["logits"], {"poses": input_tensor})
+            (raw_logits,) = session.run(["logits"], {"poses": input_tensor})
             durations.append(1000 * (perf_counter() - start))
-            # The model has two output indices for one displayed word.
+            logits = validate_logits(raw_logits, len(labels))
+            # ! The model has two output indices for one displayed word.
             scores = np.full(len(vocabulary), -np.inf, dtype=np.float32)
             np.logaddexp.at(scores, output_indices, logits[0])
             predicted = vocabulary[int(scores.argmax())]
@@ -170,7 +214,14 @@ def main() -> int:
             if predicted != expected:
                 confusions[expected, predicted] += 1
     except (
-        OSError, RuntimeError, ValueError, KeyError, pickle.PickleError,
+        OSError,
+        RuntimeError,
+        ValueError,
+        KeyError,
+        TypeError,
+        EOFError,
+        pickle.PickleError,
+        csv.Error,
     ) as error:
         LOGGER.error("%s", error)
         return 2
@@ -181,8 +232,12 @@ def main() -> int:
     passed = sum(stats.correct > 0 for stats in coverage.values())
     median = float(np.median(durations)) if durations else None
     LOGGER.info("Clips: %d/%d top-one matches.", correct, total)
-    LOGGER.info("Words: %d checked, %d with a match, %d bundled.",
-                checked, passed, len(coverage))
+    LOGGER.info(
+        "Words: %d checked, %d with a match, %d bundled.",
+        checked,
+        passed,
+        len(coverage),
+    )
     if median is not None:
         LOGGER.info("Median ONNX time: %.1f ms.", median)
     if args.output:

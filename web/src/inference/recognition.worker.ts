@@ -1,4 +1,5 @@
 import * as ort from "onnxruntime-web/wasm";
+import wasmUrl from "onnxruntime-web/ort-wasm-simd-threaded.wasm?url";
 import { WORD_JOINTS } from "../recognition/word-features";
 import { STREAM_FEATURES, STREAM_WINDOW } from "../recognition/stream-features";
 import { readSentenceManifest, sentenceText } from "./sentence-manifest";
@@ -18,7 +19,7 @@ export type RecognitionReply = {
   | { type: "sequence"; id: number; classes: { index: number; score: number }[] }
   | { type: "error"; id?: number; message: string };
 
-ort.env.wasm.wasmPaths = new URL("/ort/", self.location.origin).href;
+ort.env.wasm.wasmPaths = { wasm: new URL(wasmUrl, self.location.origin).href };
 ort.env.wasm.numThreads = 1;
 let wordLabels: Promise<string[]> | undefined;
 let wasmWordModel: Promise<ort.InferenceSession> | undefined;

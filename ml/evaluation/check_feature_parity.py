@@ -47,17 +47,12 @@ def hand_points(offset: int) -> NDArray[np.float32]:
         A 21-by-3 array of pixel landmarks.
     """
     return np.array(
-        [
-            [offset + i * 2, 190 - i * 3 + i % 4, 5 - i * 0.75]
-            for i in range(21)
-        ],
+        [[offset + i * 2, 190 - i * 3 + i % 4, 5 - i * 0.75] for i in range(21)],
         dtype=np.float32,
     )
 
 
-def assert_vector_matches(
-    actual: list[float] | None, expected: NDArray[np.float32] | None
-) -> None:
+def assert_vector_matches(actual: object, expected: NDArray[np.float32] | None) -> None:
     """Compare missing vectors, vector sizes, and feature values.
 
     Args:
@@ -68,16 +63,25 @@ def assert_vector_matches(
         if actual is not None or expected is not None:
             raise AssertionError("Only one implementation returned a vector")
         return
-    np.testing.assert_allclose(actual, expected, atol=TOLERANCE, rtol=0)
+    if not isinstance(actual, list) or not all(
+        isinstance(value, int | float) for value in actual
+    ):
+        raise ValueError("Expected a vector of numbers from TypeScript.")
+    np.testing.assert_allclose(
+        actual, expected, atol=TOLERANCE, rtol=0, equal_nan=False
+    )
 
 
 def check_feature_parity() -> None:
     """Compare both implementations on the same synthetic landmark data."""
     pose = np.array(
         [
-            [100, 80, 3], [220, 100, -3],
-            [80, 130, 1], [240, 140, 2],
-            [150, 160, -4], [170, 180, 6],
+            [100, 80, 3],
+            [220, 100, -3],
+            [80, 130, 1],
+            [240, 140, 2],
+            [150, 160, -4],
+            [170, 180, 6],
         ],
         dtype=np.float32,
     )
@@ -97,14 +101,20 @@ def check_feature_parity() -> None:
         capture_output=True,
         check=True,
         text=True,
+        timeout=30,
     )
-    output = json.loads(result.stdout)
+    output: object = json.loads(result.stdout)
+    if not isinstance(output, dict):
+        raise ValueError("Expected a feature result object.")
     frames = [frame_vec(left, right, pose) for left, right in cases]
     for key, expected in (
         ("letters", [letter_vec(left, right) for left, right in cases]),
         ("frames", frames),
     ):
-        for actual, vector in zip(output[key], expected, strict=True):
+        actual_rows: object = output.get(key)
+        if not isinstance(actual_rows, list):
+            raise ValueError(f"Missing feature rows for {key}.")
+        for actual, vector in zip(actual_rows, expected, strict=True):
             assert_vector_matches(actual, vector)
 
     invalid_pose = pose.copy()
@@ -112,11 +122,12 @@ def check_feature_parity() -> None:
     assert_vector_matches(
         output["invalidShoulders"], frame_vec(*cases[0], invalid_pose)
     )
-    assert_vector_matches(output["repeatedFrame"], resample(frames[:1]))
-    assert_vector_matches(output["clip"], resample(frames))
-    LOGGER.info(
-        "Custom letter and phrase features match within %g", TOLERANCE
-    )
+    valid_frames = [frame for frame in frames if frame is not None]
+    if len(valid_frames) != len(frames):
+        raise AssertionError("The valid pose fixture returned an empty frame.")
+    assert_vector_matches(output["repeatedFrame"], resample(valid_frames[:1]))
+    assert_vector_matches(output["clip"], resample(valid_frames))
+    LOGGER.info("Custom letter and phrase features match within %g", TOLERANCE)
 
 
 def main() -> int:
@@ -130,7 +141,7 @@ def main() -> int:
     except subprocess.CalledProcessError as error:
         LOGGER.error("The TypeScript check failed:\n%s", error.stderr.rstrip())
         return 1
-    except (AssertionError, ValueError) as error:
+    except (AssertionError, ValueError, subprocess.TimeoutExpired) as error:
         LOGGER.error("Feature check failed: %s", error)
         return 1
     return 0

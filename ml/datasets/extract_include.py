@@ -2,9 +2,15 @@
 
 import argparse
 import logging
+import math
+import os
 import re
 from collections import Counter
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from ml.features import FloatArray
 
 LOGGER = logging.getLogger(__name__)
 VIDEO_EXTENSIONS = {".avi", ".mov", ".mp4"}
@@ -23,18 +29,35 @@ def discover_videos(
     Returns:
         Entries containing the label and video path.
     """
-    samples = []
-    for folder in sorted(root.rglob("*")):
-        if not folder.is_dir():
-            continue
+    if not root.is_dir():
+        return []
+    samples: list[tuple[str, Path]] = []
+    pending = [(root, True)]
+    while pending:
+        folder, recurse = pending.pop()
         name = re.sub(r"^\d+\.\s*", "", folder.name).strip()
-        if name.lower() not in wanted and not include_all:
-            continue
-        label = wanted.get(name.lower(), name)
-        for path in sorted(folder.iterdir()):
-            if path.is_file() and path.suffix.lower() in VIDEO_EXTENSIONS:
-                samples.append((label, path))
-    return samples
+        key = name.lower()
+        label = (
+            wanted.get(key, name)
+            if folder != root and (key in wanted or include_all)
+            else None
+        )
+        with os.scandir(folder) as entries:
+            for entry in entries:
+                if recurse and entry.is_dir(follow_symlinks=False):
+                    pending.append((Path(entry.path), True))
+                elif recurse and entry.is_symlink() and entry.is_dir():
+                    # ! Include clips from directory links without recursing.
+                    pending.append((Path(entry.path), False))
+                elif label is not None:
+                    stem, _, extension = entry.name.rpartition(".")
+                    if (
+                        stem
+                        and f".{extension.lower()}" in VIDEO_EXTENSIONS
+                        and entry.is_file()
+                    ):
+                        samples.append((label, Path(entry.path)))
+    return sorted(samples, key=lambda sample: (sample[1].parent, sample[1]))
 
 
 def main() -> None:
@@ -44,17 +67,17 @@ def main() -> None:
     parser.add_argument("--root", required=True, type=Path)
     parser.add_argument("--signs", default="", help="Comma-separated signs.")
     parser.add_argument("--all", action="store_true", help="Use all signs.")
-    parser.add_argument(
-        "--out", type=Path, default=Path("data/phrases_include.npz")
-    )
+    parser.add_argument("--out", type=Path, default=Path("data/phrases_include.npz"))
     parser.add_argument("--swap-hands", action="store_true")
     parser.add_argument(
-        "--list", action="store_true",
+        "--list",
+        action="store_true",
         help="List video counts by class without extraction.",
     )
     args = parser.parse_args()
-    wanted = {name.lower(): name for part in args.signs.split(",")
-              if (name := part.strip())}
+    wanted = {
+        name.lower(): name for part in args.signs.split(",") if (name := part.strip())
+    }
     if not args.root.is_dir():
         parser.error(f"Dataset directory not found: {args.root}")
     if not (wanted or args.all or args.list):
@@ -80,7 +103,12 @@ def main() -> None:
     from mediapipe.tasks.python import BaseOptions, vision
 
     from ml.features import (
-        HAND_MODEL, POSE_MODEL, assign, frame_vec, pose6, resample,
+        HAND_MODEL,
+        POSE_MODEL,
+        assign,
+        frame_vec,
+        pose6,
+        resample,
     )
 
     hand_tracker = vision.HandLandmarker
@@ -95,13 +123,20 @@ def main() -> None:
         running_mode=vision.RunningMode.VIDEO,
         num_poses=1,
     )
-    features, labels = [], []
-    detected = Counter()
+    features: list[FloatArray] = []
+    labels: list[str] = []
+    detected: Counter[str] = Counter()
     for label, path in samples:
         capture = cv2.VideoCapture(str(path))
-        frames = []
+        frames: list[FloatArray] = []
         try:
-            fps = capture.get(cv2.CAP_PROP_FPS) or 30.0
+            if not capture.isOpened():
+                LOGGER.warning("Cannot open video: %s", path)
+                continue
+            fps = capture.get(cv2.CAP_PROP_FPS)
+            if not math.isfinite(fps) or fps <= 0:
+                fps = 30.0
+            # ! Each clip needs fresh tracking state and timestamps starting at zero.
             with (
                 hand_tracker.create_from_options(hand_options) as hand,
                 pose_tracker.create_from_options(pose_options) as pose,
@@ -116,9 +151,7 @@ def main() -> None:
                         image = cv2.resize(image, None, fx=scale, fy=scale)
                     height, width = image.shape[:2]
                     rgb = cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
-                    frame = mp.Image(
-                        image_format=mp.ImageFormat.SRGB, data=rgb
-                    )
+                    frame = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)
                     timestamp = int(index * 1000 / fps)
                     index += 1
                     hands = hand.detect_for_video(frame, timestamp)

@@ -2,6 +2,9 @@ import { element as $ } from "../dom";
 import { pauseOfflineSpeech, speakOffline, stopOfflineSpeech, unlockOfflineSpeech } from "./offline-speech";
 
 const speakCaptionButton = $<HTMLButtonElement>("speak-caption");
+const workspacePage = $("workspace-page");
+const caption = $("sentence");
+const latestSign = $("big");
 export let latestDraft = "";
 let latestHindi = "";
 let captionRevision = 0;
@@ -18,6 +21,11 @@ const translatorApi = (window as Window & { Translator?: {
 } }).Translator;
 const hindiOptions: TranslationOptions = { sourceLanguage: "en", targetLanguage: "hi" };
 const hindiAvailability = translatorApi?.availability(hindiOptions).catch(() => "unknown");
+if (hindiAvailability) {
+  void hindiAvailability.then(availability => {
+    $("caption-language-control").hidden = availability === "unavailable";
+  });
+}
 let hindiTranslator: Translator | null = null;
 let language: Language = "en";
 let speechRevision = 0;
@@ -35,7 +43,6 @@ export function stopPlayback() {
 function setPlaybackPaused(paused: boolean) {
   speechPaused = paused;
   $("pause-speech").textContent = paused ? "Resume speech" : "Pause speech";
-  $("pause-speech").setAttribute("aria-pressed", String(paused));
   void pauseOfflineSpeech(paused).catch(() => { $("speech-status").textContent = "Could not change audio playback."; });
   if ("speechSynthesis" in window) {
     if (paused) speechSynthesis.pause();
@@ -62,20 +69,28 @@ export function speak(t: string, manual = false, lang: Language = "en") {
   u.voice = voice; u.lang = voice.lang;
   speechSynthesis.speak(u);
 }
+export function syncReadAloud() {
+  const text = workspacePage.dataset.mode === "stream" ? latestDraft : latestSign.textContent;
+  speakCaptionButton.disabled = !text?.trim();
+}
+
+function showCaptionText(text: string, lang: Language) {
+  caption.lang = lang;
+  caption.textContent = text;
+  caption.parentElement?.scrollTo({ top: caption.parentElement.scrollHeight });
+}
+
 export function updateCaption(draft: string) {
   latestDraft = draft;
   latestHindi = "";
   const revision = ++captionRevision;
-  const caption = $("sentence");
-  caption.lang = "en";
-  caption.textContent = draft;
-  speakCaptionButton.disabled = !draft.trim();
+  showCaptionText(draft, "en");
+  syncReadAloud();
   if (language !== "hi" || !hindiTranslator || !draft) return;
   return hindiTranslator.translate(draft).then(result => {
     if (revision === captionRevision) {
       latestHindi = result;
-      caption.textContent = result;
-      caption.lang = "hi";
+      showCaptionText(result, "hi");
     }
     return result;
   }).catch(() => {
@@ -95,7 +110,7 @@ export function publishPhrase(draft: string, automatic: boolean) {
   const play = document.createElement("button");
   play.type = "button";
   play.textContent = draft;
-  play.setAttribute("aria-label", `Speak phrase: ${draft}`);
+  play.setAttribute("aria-label", `Read saved caption: ${draft}`);
   play.onclick = () => speak(draft, true);
   item.append(play);
   list.prepend(item);
@@ -118,7 +133,7 @@ export function publishPhrase(draft: string, automatic: boolean) {
 $("sp").onchange = (e) => {
   speakOn = (e.target as HTMLInputElement).checked;
   if (speakOn) void unlockOfflineSpeech().catch(() => {
-    $("speech-status").textContent = "Select Read caption aloud or Read transcript aloud when text appears.";
+    $("speech-status").textContent = "Select a read-aloud button when text appears.";
   });
   if (!speakOn) stopPlayback();
 };
@@ -152,15 +167,18 @@ $<HTMLSelectElement>("output-language").onchange = async event => {
     });
     if (revision !== selectingLanguage) return;
     language = "hi";
-    status.textContent = "Your device translates the English captions into Hindi.";
+    status.textContent = "";
     updateCaption(latestDraft);
   } catch (error) {
     if (revision !== selectingLanguage) return;
     status.textContent = error instanceof Error ? error.message : "Could not enable Hindi translation.";
+    language = "en";
     select.value = "en";
+    updateCaption(latestDraft);
   }
 };
 speakCaptionButton.onclick = () => {
-  if (language === "hi" && latestHindi) speak(latestHindi, true, "hi");
+  if (workspacePage.dataset.mode !== "stream") speak(latestSign.textContent ?? "", true);
+  else if (language === "hi" && latestHindi) speak(latestHindi, true, "hi");
   else speak(latestDraft, true);
 };

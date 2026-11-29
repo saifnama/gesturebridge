@@ -2,9 +2,6 @@ import { cpSync, mkdirSync, existsSync, readFileSync, renameSync, writeFileSync 
 import { createHash } from "node:crypto";
 mkdirSync("public/models", { recursive: true });
 cpSync("node_modules/@mediapipe/tasks-vision/wasm", "public/wasm", { recursive: true });
-mkdirSync("public/ort", { recursive: true });
-for (const f of ["ort-wasm-simd-threaded.mjs", "ort-wasm-simd-threaded.wasm"])
-  cpSync(`node_modules/onnxruntime-web/dist/${f}`, `public/ort/${f}`);
 const speechPackage = "node_modules/@spelling-creator/spellophone";
 mkdirSync("public/espeak-ng-data", { recursive: true });
 for (const file of ["core.bin.gz", "en_dict.gz", "hi_dict.gz", "manifest.json"]) {

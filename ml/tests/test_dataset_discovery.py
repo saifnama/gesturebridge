@@ -51,6 +51,27 @@ class DatasetDiscoveryTest(unittest.TestCase):
         samples = discover_videos(self.root, {"thank you": "THANK YOU"}, False)
         self.assertEqual(samples, [("THANK YOU", clip)])
 
+    def test_include_keeps_linked_clips_without_revisiting_directories(self) -> None:
+        actual = self.file("Signs/1. Hello/hello.mp4")
+        self.file("Signs/1. Hello/2. Bye/bye.mp4")
+        self.file("Signs/1. Hello/.mp4")
+        self.file("root-video.mp4")
+        link = self.root / "3. Linked"
+        try:
+            link.symlink_to(actual.parent, target_is_directory=True)
+            (actual.parent / "4. Cycle").symlink_to(self.root, target_is_directory=True)
+        except OSError as error:
+            self.skipTest(f"Directory links are unavailable: {error}")
+        self.assertEqual(
+            discover_videos(self.root, {}, True),
+            [
+                ("Linked", link / "hello.mp4"),
+                ("Hello", actual),
+                ("Bye", actual.parent / "2. Bye/bye.mp4"),
+                ("Cycle", actual.parent / "4. Cycle/root-video.mp4"),
+            ],
+        )
+
     def test_list_runs_without_dependencies_and_writes_no_archive(self) -> None:
         self.file("Training/A/letter.jpg")
         self.file("Gestures/1. Hello/clip.mp4")
@@ -61,11 +82,21 @@ class DatasetDiscoveryTest(unittest.TestCase):
         ):
             with self.subTest(tool=tool):
                 command = [
-                    sys.executable, "-S", "-m", f"ml.datasets.{tool}",
-                    "--root", str(self.root), "--out", str(output), "--list",
+                    sys.executable,
+                    "-S",
+                    "-m",
+                    f"ml.datasets.{tool}",
+                    "--root",
+                    str(self.root),
+                    "--out",
+                    str(output),
+                    "--list",
                 ]
                 result = subprocess.run(
-                    command, cwd=REPO, capture_output=True, text=True,
+                    command,
+                    cwd=REPO,
+                    capture_output=True,
+                    text=True,
                     check=True,
                 )
                 self.assertIn(count, result.stdout + result.stderr)

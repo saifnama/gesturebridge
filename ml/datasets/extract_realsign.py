@@ -4,6 +4,10 @@ import argparse
 import logging
 from collections import Counter
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from ml.features import FloatArray
 
 LOGGER = logging.getLogger(__name__)
 IMAGE_EXTENSIONS = {".bmp", ".jpeg", ".jpg", ".png", ".tif", ".tiff", ".webp"}
@@ -36,13 +40,15 @@ def discover_images(root: Path) -> list[tuple[str, str, Path]]:
     for split, folder in roots or [("train", root)]:
         for label_dir in sorted(folder.iterdir()):
             label = label_dir.name.strip().upper()
-            if (not label_dir.is_dir() or label == "LETTERS"
-                    or label.startswith(".")):
+            if not label_dir.is_dir() or label == "LETTERS" or label.startswith("."):
                 continue
-            for path in sorted(label_dir.iterdir()):
-                if (path.is_file() and not path.name.startswith(".")
-                        and path.suffix.lower() in IMAGE_EXTENSIONS):
-                    samples.append((split, label, path))
+            samples.extend(
+                (split, label, path)
+                for path in sorted(label_dir.iterdir())
+                if not path.name.startswith(".")
+                and path.suffix.lower() in IMAGE_EXTENSIONS
+                and path.is_file()
+            )
     return samples
 
 
@@ -51,14 +57,13 @@ def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", required=True, type=Path)
-    parser.add_argument(
-        "--out", type=Path, default=Path("data/letters_realsign.npz")
-    )
+    parser.add_argument("--out", type=Path, default=Path("data/letters_realsign.npz"))
     parser.add_argument(
         "--swap-hands", action="store_true", help="Swap hands for mirrored images."
     )
     parser.add_argument(
-        "--list", action="store_true",
+        "--list",
+        action="store_true",
         help="List image counts by split and class without extraction.",
     )
     args = parser.parse_args()
@@ -86,9 +91,11 @@ def main() -> None:
         running_mode=vision.RunningMode.IMAGE,
         num_hands=2,
     )
-    features, labels, splits = [], [], []
-    seen = Counter()
-    detected = Counter()
+    features: list[FloatArray] = []
+    labels: list[str] = []
+    splits: list[str] = []
+    seen: Counter[str] = Counter()
+    detected: Counter[str] = Counter()
     with vision.HandLandmarker.create_from_options(options) as detector:
         for split, label, path in samples:
             image = cv2.imread(str(path))
@@ -109,7 +116,9 @@ def main() -> None:
                 splits.append(split)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     np.savez_compressed(
-        args.out, X=np.array(features), y=np.array(labels),
+        args.out,
+        X=np.array(features),
+        y=np.array(labels),
         split=np.array(splits),
     )
     LOGGER.info("Saved %d samples to %s", len(features), args.out)

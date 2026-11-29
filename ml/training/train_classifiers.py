@@ -1,107 +1,234 @@
-"""Train letters + phrases MLPs and write JSON weights for the web app.
-Run with python -m ml.training.train_classifiers from the project root.
-"""
-import argparse, json
+"""Train and export the browser's optional letter and phrase MLPs."""
+
+import argparse
+import json
+import logging
+import sys
+from collections.abc import Sequence
 from pathlib import Path
+
 import numpy as np
 import torch
-import torch.nn as nn
+from torch import nn
 
+from ml.features import FloatArray
 from ml.paths import WEB_MODELS
+from ml.training.data import (
+    LabelIndices,
+    Sample,
+    read_archive,
+    read_recordings,
+    validation_split,
+)
+from ml.training.data import (
+    encode as encode_samples,
+)
 
-ap = argparse.ArgumentParser()
-ap.add_argument("--letters", nargs="*", default=[], help="one or more .npz from extract_realsign.py")
-ap.add_argument("--phrases", nargs="*", default=[], help="one or more .npz from extract_include.py")
-ap.add_argument("--rec", nargs="*", default=[], help="JSON exports from the web app")
-ap.add_argument("--rec-weight", type=int, default=3, help="repeat your own samples this many times in training")
-ap.add_argument("--out", default=str(WEB_MODELS))
-ap.add_argument("--epochs", type=int, default=60)
-a = ap.parse_args()
-torch.manual_seed(0); np.random.seed(0)
-
-
-def load_rec():
-    L, P = [], []
-    for f in a.rec:
-        d = json.load(open(f))
-        L += [(r["label"], np.array(r["v"], np.float32)) for r in d.get("letters", [])]
-        P += [(r["label"], np.array(r["v"], np.float32)) for r in d.get("phrases", [])]
-    return L, P
+LOGGER = logging.getLogger(__name__)
 
 
-def acc(net, X, y):
+def load_rec(paths: Sequence[Path] = ()) -> tuple[list[Sample], list[Sample]]:
+    """Load both types of browser samples."""
+    recordings = read_recordings(paths, ("letters", "phrases"))
+    return recordings["letters"], recordings["phrases"]
+
+
+def acc(net: nn.Module, X: FloatArray, y: LabelIndices) -> float:
+    """Return top-one accuracy for a feature array."""
+    if len(X) == 0:
+        return 0.0
     net.eval()
     with torch.no_grad():
-        return float((net(torch.tensor(X)).argmax(1).numpy() == y).mean()) if len(X) else 0.0
+        predictions = net(torch.from_numpy(X)).argmax(1).numpy()
+    return float(np.mean(predictions == y))
 
 
-def fit(Xtr, ytr, Xva, yva, C, hidden, drop, noise):
-    layers, prev = [], Xtr.shape[1]
-    for h in hidden:
-        layers += [nn.Linear(prev, h), nn.ReLU(), nn.Dropout(drop)]; prev = h
-    net = nn.Sequential(*layers, nn.Linear(prev, C))
-    cnt = np.bincount(ytr, minlength=C).astype(np.float32)
-    lossf = nn.CrossEntropyLoss(weight=torch.tensor(cnt.sum() / (C * np.maximum(cnt, 1))))
-    opt = torch.optim.Adam(net.parameters(), 1e-3, weight_decay=1e-4)
-    Xt, yt = torch.tensor(Xtr), torch.tensor(ytr)
-    best, bacc = None, -1.0
-    for ep in range(a.epochs):
+def fit(
+    Xtr: FloatArray,
+    ytr: LabelIndices,
+    Xva: FloatArray,
+    yva: LabelIndices,
+    C: int,
+    hidden: Sequence[int],
+    drop: float,
+    noise: float,
+    *,
+    epochs: int = 60,
+) -> tuple[nn.Sequential, float]:
+    """Train the MLP and restore its best validation weights."""
+    if epochs < 1 or not len(Xtr):
+        raise ValueError("Training requires a positive epoch count and training rows.")
+    layers: list[nn.Module] = []
+    width = Xtr.shape[1]
+    for units in hidden:
+        layers.extend((nn.Linear(width, units), nn.ReLU(), nn.Dropout(drop)))
+        width = units
+    net = nn.Sequential(*layers, nn.Linear(width, C))
+    counts = np.bincount(ytr, minlength=C).astype(np.float32)
+    loss = nn.CrossEntropyLoss(
+        weight=torch.from_numpy(counts.sum() / (C * np.maximum(counts, 1)))
+    )
+    optimizer = torch.optim.Adam(net.parameters(), 1e-3, weight_decay=1e-4)
+    train, targets = torch.from_numpy(Xtr), torch.from_numpy(ytr)
+    validation, expected = (Xva, yva) if len(Xva) else (Xtr, ytr)
+    best: dict[str, torch.Tensor] = {}
+    best_accuracy = -1.0
+    for _ in range(epochs):
         net.train()
-        perm = torch.randperm(len(Xt))
-        for i in range(0, len(Xt), 128):
-            b = perm[i:i + 128]
-            opt.zero_grad(); lossf(net(Xt[b] + noise * torch.randn_like(Xt[b])), yt[b]).backward(); opt.step()
-        va = acc(net, Xva, yva) if len(Xva) else acc(net, Xtr, ytr)
-        if va >= bacc:
-            bacc, best = va, {k: v.clone() for k, v in net.state_dict().items()}
+        for batch in torch.randperm(len(train)).split(128):
+            features = train[batch]
+            optimizer.zero_grad()
+            loss(
+                net(features + noise * torch.randn_like(features)), targets[batch]
+            ).backward()
+            optimizer.step()
+        accuracy = acc(net, validation, expected)
+        if accuracy >= best_accuracy:
+            best_accuracy = accuracy
+            best = {name: weight.clone() for name, weight in net.state_dict().items()}
     net.load_state_dict(best)
-    return net, bacc
+    return net, best_accuracy
 
 
-def export(net, labels, name):
-    layers = [{"nin": m.in_features, "nout": m.out_features,
-               "W": np.round(m.weight.detach().numpy().reshape(-1), 5).tolist(),
-               "b": np.round(m.bias.detach().numpy(), 5).tolist()} for m in net if isinstance(m, nn.Linear)]
-    Path(a.out).mkdir(parents=True, exist_ok=True)
-    json.dump({"labels": labels, "layers": layers}, open(Path(a.out) / f"gesturebridge-custom-{name}.json", "w"))
-    print("wrote", Path(a.out) / f"gesturebridge-custom-{name}.json")
+def export(
+    net: nn.Sequential, labels: Sequence[str], name: str, *, out: Path = WEB_MODELS
+) -> None:
+    """Write MLP weights in the browser's JSON format."""
+    layers = []
+    for module in net:
+        if isinstance(module, nn.Linear):
+            bias = module.bias
+            if bias is None:
+                raise ValueError("Browser MLP layers must have a bias.")
+            layers.append(
+                {
+                    "nin": module.in_features,
+                    "nout": module.out_features,
+                    "W": np.round(
+                        module.weight.detach().numpy().reshape(-1), 5
+                    ).tolist(),
+                    "b": np.round(bias.detach().numpy(), 5).tolist(),
+                }
+            )
+    out.mkdir(parents=True, exist_ok=True)
+    path = out / f"gesturebridge-custom-{name}.json"
+    with path.open("w", encoding="utf-8") as destination:
+        json.dump({"labels": labels, "layers": layers}, destination)
+    LOGGER.info("wrote %s", path)
 
 
-def encode(pairs, labels):
-    return (np.array([p[1] for p in pairs], np.float32), np.array([labels.index(p[0]) for p in pairs]))
+def encode(
+    pairs: Sequence[Sample], labels: Sequence[str]
+) -> tuple[FloatArray, LabelIndices]:
+    """Encode labels in the order used by the exported model."""
+    return encode_samples(pairs, labels)
 
 
-recL, recP = load_rec()
+def _train_letters(
+    paths: Sequence[Path], recordings: list[Sample], out: Path, epochs: int
+) -> None:
+    splits: dict[str, list[Sample]] = {"train": [], "val": [], "test": []}
+    for path in paths:
+        archive = read_archive(path, "letters")
+        if archive.splits is None:
+            raise ValueError(f"{path}: missing split array.")
+        for sample, raw_split in zip(archive.samples(), archive.splits, strict=True):
+            split = str(raw_split)
+            if split not in splits:
+                raise ValueError(f"{path}: unknown split {split!r}.")
+            splits[split].append(sample)
+    train, validation, test = (splits[key] for key in ("train", "val", "test"))
+    train.extend(recordings)
+    if not train:
+        return
+    labels = sorted({label for samples in splits.values() for label, _ in samples})
+    if not validation:
+        train_indices, val_indices = validation_split(len(train), 10)
+        validation = [train[index] for index in val_indices]
+        train = [train[index] for index in train_indices]
+    train_x, train_y = encode(train, labels)
+    val_x, val_y = encode(validation, labels)
+    net, accuracy = fit(
+        train_x,
+        train_y,
+        val_x,
+        val_y,
+        len(labels),
+        [128, 64],
+        0.25,
+        0.01,
+        epochs=epochs,
+    )
+    LOGGER.info("letters: %d classes, val acc %.3f", len(labels), accuracy)
+    if test:
+        LOGGER.info(
+            "letters test acc (provided split, only 4 signers!): %.3f",
+            acc(net, *encode(test, labels)),
+        )
+    export(net, labels, "letters", out=out)
 
-# ---- letters ----
-tr, va, te = [], [], []
-for f in a.letters:
-    d = np.load(f)
-    for x, lab, s in zip(d["X"], d["y"], d["split"]):
-        {"train": tr, "val": va, "test": te}[str(s)].append((str(lab), x))
-tr += recL * a.rec_weight
-if tr:
-    labels = sorted({p[0] for p in tr + va + te})
-    if not va:
-        idx = np.random.permutation(len(tr)); k = max(1, len(tr) // 10)
-        va = [tr[i] for i in idx[:k]]; tr = [tr[i] for i in idx[k:]]
-    Xtr, ytr = encode(tr, labels); Xva, yva = encode(va, labels)
-    net, v = fit(Xtr, ytr, Xva, yva, len(labels), [128, 64], 0.25, 0.01)
-    print(f"letters: {len(labels)} classes, val acc {v:.3f}")
-    if te:
-        Xte, yte = encode(te, labels); print(f"letters test acc (provided split, only 4 signers!): {acc(net, Xte, yte):.3f}")
-    export(net, labels, "letters")
 
-# ---- phrases ----
-pairs = []
-for f in a.phrases:
-    d = np.load(f); pairs += [(str(l), x) for x, l in zip(d["X"], d["y"])]
-pairs += recP * a.rec_weight
-if pairs:
-    labels = sorted({p[0] for p in pairs})
-    idx = np.random.permutation(len(pairs)); k = max(1, len(pairs) // 7)
-    va = [pairs[i] for i in idx[:k]]; tr = [pairs[i] for i in idx[k:]]
-    Xtr, ytr = encode(tr, labels); Xva, yva = encode(va, labels)
-    net, v = fit(Xtr, ytr, Xva, yva, len(labels), [128, 64], 0.3, 0.02)
-    print(f"phrases: {len(labels)} classes {labels}, val acc {v:.3f} (random split, repeats leak: test live!)")
-    export(net, labels, "phrases")
+def _train_phrases(
+    paths: Sequence[Path], recordings: list[Sample], out: Path, epochs: int
+) -> None:
+    pairs: list[Sample] = []
+    for path in paths:
+        archive = read_archive(path, "phrases")
+        pairs.extend(archive.samples())
+    pairs.extend(recordings)
+    if not pairs:
+        return
+    labels = sorted({label for label, _ in pairs})
+    train, validation = validation_split(len(pairs), 7)
+    train_x, train_y = encode([pairs[index] for index in train], labels)
+    val_x, val_y = encode([pairs[index] for index in validation], labels)
+    net, accuracy = fit(
+        train_x, train_y, val_x, val_y, len(labels), [128, 64], 0.3, 0.02, epochs=epochs
+    )
+    LOGGER.info(
+        "phrases: %d classes %s, val acc %.3f (random split, repeats leak: test live!)",
+        len(labels),
+        labels,
+        accuracy,
+    )
+    export(net, labels, "phrases", out=out)
+
+
+def main() -> None:
+    """Train and export models for the supplied input sets."""
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "--letters", nargs="*", type=Path, default=[], help="RealSign NPZ archives."
+    )
+    parser.add_argument(
+        "--phrases", nargs="*", type=Path, default=[], help="INCLUDE NPZ archives."
+    )
+    parser.add_argument(
+        "--rec", nargs="*", type=Path, default=[], help="JSON exports from the web app."
+    )
+    parser.add_argument(
+        "--rec-weight",
+        type=int,
+        default=3,
+        help="Repeat your own samples this many times in training.",
+    )
+    parser.add_argument("--out", type=Path, default=WEB_MODELS)
+    parser.add_argument("--epochs", type=int, default=60)
+    args = parser.parse_args()
+    if args.epochs < 1 or args.rec_weight < 0:
+        parser.error(
+            "Epochs must be positive and recording weight must be nonnegative."
+        )
+    logging.basicConfig(level=logging.INFO, format="%(message)s", stream=sys.stdout)
+    torch.manual_seed(0)
+    np.random.seed(0)
+    try:
+        letters, phrases = load_rec(args.rec)
+        _train_letters(args.letters, letters * args.rec_weight, args.out, args.epochs)
+        _train_phrases(args.phrases, phrases * args.rec_weight, args.out, args.epochs)
+    except (OSError, KeyError, ValueError, TypeError) as error:
+        parser.error(str(error))
+
+
+if __name__ == "__main__":
+    main()

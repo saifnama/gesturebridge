@@ -1,3 +1,4 @@
+import wasmUrl from "@spelling-creator/spellophone/wasm/espeak-ng.wasm?url";
 import type { Espeak } from "@spelling-creator/spellophone/browser";
 
 let audio: AudioContext | undefined;
@@ -29,7 +30,11 @@ export async function speakOffline(text: string, language: "en" | "hi" = "en") {
   await unlockOfflineSpeech();
   const context = audio!;
   const { createEspeak, toFloat32 } = await import("@spelling-creator/spellophone/browser");
-  engine ??= createEspeak({ dataUrl: "/espeak-ng-data/", languages: ["en", "hi"] })
+  engine ??= createEspeak({
+    wasmUrl,
+    dataUrl: "/espeak-ng-data/",
+    languages: ["en", "hi"],
+  })
     .catch(error => { engine = undefined; throw error; });
   const synth = await engine;
   if (run !== generation) return;

@@ -3,6 +3,7 @@ export interface Pt { x: number; y: number; z: number }
 export interface Hands { left: Pt[] | null; right: Pt[] | null }
 export const T = 16;          // frames per phrase sample
 export const FRAME_DIM = 144; // 63 + 63 + 18
+export const LETTER_DIM = 128;
 
 /** Letters: 128 values = left 63 + right 63 + 2 presence flags. Pose-free. */
 export function letterVec(h: Hands): Float32Array | null {
@@ -14,7 +15,7 @@ export function letterVec(h: Hands): Float32Array | null {
   let s = 0;
   for (const p of pts) s = Math.max(s, Math.hypot(p.x - cx, p.y - cy, p.z - cz));
   if (s < 1e-6) s = 1;
-  const v = new Float32Array(128);
+  const v = new Float32Array(LETTER_DIM);
   const put = (hand: Pt[] | null, off: number) => hand?.forEach((p, i) => {
     v[off + i * 3] = (p.x - cx) / s; v[off + i * 3 + 1] = (p.y - cy) / s; v[off + i * 3 + 2] = (p.z - cz) / s;
   });

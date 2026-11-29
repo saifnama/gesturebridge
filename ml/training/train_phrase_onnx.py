@@ -1,86 +1,164 @@
-"""Train a GRU phrase classifier and export the browser's optional ONNX model.
+"""Train a GRU phrase classifier and export the browser's optional ONNX model."""
 
-Run with python -m ml.training.train_phrase_onnx from the project root.
-"""
-import argparse, json
+import argparse
+import json
+import logging
+import sys
+from collections.abc import Sequence
 from pathlib import Path
+from tempfile import TemporaryDirectory
+
 import numpy as np
+import onnxruntime as ort
 import torch
-import torch.nn as nn
+from torch import nn
 
+from ml.features import FRAME_DIM as D
+from ml.features import FloatArray, T
 from ml.paths import WEB_MODELS
+from ml.training.data import (
+    LabelIndices,
+    Sample,
+    encode,
+    read_archive,
+    read_recordings,
+    validation_split,
+)
 
-T, D = 16, 144
-ap = argparse.ArgumentParser()
-ap.add_argument("--phrases", nargs="*", default=[]); ap.add_argument("--rec", nargs="*", default=[])
-ap.add_argument("--rec-weight", type=int, default=3)
-ap.add_argument("--epochs", type=int, default=80)
-ap.add_argument("--out", default=str(WEB_MODELS))
-a = ap.parse_args()
-torch.manual_seed(0); np.random.seed(0)
-
-pairs = []
-for f in a.phrases:
-    d = np.load(f); pairs += [(str(l), x) for x, l in zip(d["X"], d["y"])]
-own = []
-for f in a.rec:
-    own += [(r["label"], np.array(r["v"], np.float32)) for r in json.load(open(f)).get("phrases", [])]
-pairs += own * a.rec_weight
-assert pairs, "no phrase data: pass --phrases and/or --rec"
-labels = sorted({p[0] for p in pairs})
-X = np.stack([p[1] for p in pairs]).reshape(-1, T, D).astype(np.float32)
-y = np.array([labels.index(p[0]) for p in pairs])
-idx = np.random.permutation(len(X)); k = max(1, len(X) // 7)
-va, tr = idx[:k], idx[k:]
+LOGGER = logging.getLogger(__name__)
 
 
 class Net(nn.Module):
-    def __init__(self, C):
+    """Classify a resampled phrase from its recurrent frame features."""
+
+    def __init__(self, C: int) -> None:
         super().__init__()
         self.gru = nn.GRU(D, 128, num_layers=2, batch_first=True, dropout=0.2)
-        self.drop = nn.Dropout(0.3); self.fc = nn.Linear(128, C)
-    def forward(self, x):                      # x: (batch, 16, 144) -> logits
-        o, _ = self.gru(x)
-        return self.fc(self.drop(o.mean(1)))
+        self.drop = nn.Dropout(0.3)
+        self.fc = nn.Linear(128, C)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        """Return one logit per label for each phrase in the batch."""
+        outputs, _ = self.gru(x)
+        return self.fc(self.drop(outputs.mean(1)))
 
 
-C = len(labels); net = Net(C)
-cnt = np.bincount(y[tr], minlength=C).astype(np.float32)
-lossf = nn.CrossEntropyLoss(weight=torch.tensor(cnt.sum() / (C * np.maximum(cnt, 1))))
-opt = torch.optim.Adam(net.parameters(), 1e-3, weight_decay=1e-4)
-Xt, yt, Xv, yv = torch.tensor(X[tr]), torch.tensor(y[tr]), torch.tensor(X[va]), y[va]
-best, bacc = None, -1.0
-for ep in range(a.epochs):
-    net.train(); perm = torch.randperm(len(Xt))
-    for i in range(0, len(Xt), 64):
-        b = perm[i:i + 64]; x = Xt[b]
-        x = x * (0.9 + 0.2 * torch.rand(len(b), 1, 1)) + 0.02 * torch.randn_like(x)   # scale + noise augmentation
-        opt.zero_grad(); lossf(net(x), yt[b]).backward(); opt.step()
+def _fit(
+    features: FloatArray, targets: LabelIndices, classes: int, epochs: int
+) -> tuple[Net, float, torch.Tensor]:
+    train, val = validation_split(len(features), 7)
+    net = Net(classes)
+    counts = np.bincount(targets[train], minlength=classes).astype(np.float32)
+    loss = nn.CrossEntropyLoss(
+        weight=torch.from_numpy(counts.sum() / (classes * np.maximum(counts, 1)))
+    )
+    optimizer = torch.optim.Adam(net.parameters(), 1e-3, weight_decay=1e-4)
+    x_train, y_train = (
+        torch.from_numpy(features[train]),
+        torch.from_numpy(targets[train]),
+    )
+    x_val, y_val = torch.from_numpy(features[val]), targets[val]
+    best: dict[str, torch.Tensor] = {}
+    best_accuracy = -1.0
+    for _ in range(epochs):
+        net.train()
+        for batch in torch.randperm(len(x_train)).split(64):
+            original = x_train[batch]
+            augmented = original * (0.9 + 0.2 * torch.rand(len(batch), 1, 1))
+            augmented = augmented + 0.02 * torch.randn_like(original)
+            optimizer.zero_grad()
+            loss(net(augmented), y_train[batch]).backward()
+            optimizer.step()
+        net.eval()
+        with torch.no_grad():
+            accuracy = float(np.mean(net(x_val).argmax(1).numpy() == y_val))
+        if accuracy >= best_accuracy:
+            best_accuracy = accuracy
+            best = {name: weight.clone() for name, weight in net.state_dict().items()}
+    net.load_state_dict(best)
     net.eval()
-    with torch.no_grad():
-        acc = float((net(Xv).argmax(1).numpy() == yv).mean())
-    if acc >= bacc:
-        bacc, best = acc, {k: v.clone() for k, v in net.state_dict().items()}
-net.load_state_dict(best); net.eval()
-print(f"phrases GRU: {C} classes {labels}, val acc {bacc:.3f} (random split: test live!)")
+    return net, best_accuracy, x_val
 
-out = Path(a.out); out.mkdir(parents=True, exist_ok=True)
-path = out / "gesturebridge-custom-phrases.onnx"
-kw = dict(input_names=["x"], output_names=["logits"], dynamic_axes={"x": {0: "batch"}, "logits": {0: "batch"}}, opset_version=17)
-dummy = torch.zeros(1, T, D)
-try:
-    torch.onnx.export(net, dummy, str(path), dynamo=False, **kw)   # legacy exporter: no extra dependencies
-except TypeError:
-    torch.onnx.export(net, dummy, str(path), **kw)
-json.dump(labels, open(out / "gesturebridge-custom-phrases.labels.json", "w"))
 
-# parity check: ONNX Runtime output must equal PyTorch
-import onnxruntime as ort
-sess = ort.InferenceSession(str(path), providers=["CPUExecutionProvider"])
-n = min(50, len(Xv)); xs = Xv[:n].numpy()
-with torch.no_grad():
-    ref = net(torch.tensor(xs)).numpy()
-got = sess.run(["logits"], {"x": xs})[0]
-diff = float(np.abs(ref - got).max())
-print(f"wrote {path} | max |torch - onnx| = {diff:.2e}")
-assert diff < 1e-3, "ONNX output does not match PyTorch"
+def _export(net: Net, labels: list[str], validation: torch.Tensor, out: Path) -> None:
+    out.mkdir(parents=True, exist_ok=True)
+    path = out / "gesturebridge-custom-phrases.onnx"
+    label_path = out / "gesturebridge-custom-phrases.labels.json"
+    with TemporaryDirectory(dir=out) as temporary:
+        model = Path(temporary) / path.name
+        staged_labels = Path(temporary) / label_path.name
+        # * The pinned PyTorch legacy exporter needs no extra packages.
+        torch.onnx.export(
+            net,
+            (torch.zeros(1, T, D),),
+            str(model),
+            input_names=["x"],
+            output_names=["logits"],
+            dynamic_axes={"x": {0: "batch"}, "logits": {0: "batch"}},
+            opset_version=17,
+            dynamo=False,
+        )
+        session = ort.InferenceSession(str(model), providers=["CPUExecutionProvider"])
+        samples = validation[:50]
+        with torch.no_grad():
+            expected = net(samples).numpy()
+        (actual,) = session.run(["logits"], {"x": samples.numpy()})
+        if not isinstance(actual, np.ndarray) or actual.shape != expected.shape:
+            raise ValueError("ONNX output shape does not match PyTorch.")
+        difference = float(np.abs(expected - actual).max())
+        if not difference < 1e-3:
+            raise ValueError(f"ONNX output does not match PyTorch: {difference:.2e}.")
+        staged_labels.write_text(json.dumps(labels), encoding="utf-8")
+        model.replace(path)
+        staged_labels.replace(label_path)
+    LOGGER.info("wrote %s | max |torch - onnx| = %.2e", path, difference)
+
+
+def _samples(paths: Sequence[Path]) -> list[Sample]:
+    samples: list[Sample] = []
+    for path in paths:
+        archive = read_archive(path, "phrases")
+        samples.extend(archive.samples())
+    return samples
+
+
+def main() -> None:
+    """Train, check, and export a phrase model from the supplied inputs."""
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--phrases", nargs="*", type=Path, default=[])
+    parser.add_argument("--rec", nargs="*", type=Path, default=[])
+    parser.add_argument("--rec-weight", type=int, default=3)
+    parser.add_argument("--epochs", type=int, default=80)
+    parser.add_argument("--out", type=Path, default=WEB_MODELS)
+    args = parser.parse_args()
+    if args.epochs < 1 or args.rec_weight < 0:
+        parser.error(
+            "Epochs must be positive and recording weight must be nonnegative."
+        )
+    logging.basicConfig(level=logging.INFO, format="%(message)s", stream=sys.stdout)
+    torch.manual_seed(0)
+    np.random.seed(0)
+    try:
+        pairs = _samples(args.phrases)
+        recordings = read_recordings(args.rec, ("phrases",))
+        pairs.extend(recordings["phrases"] * args.rec_weight)
+        if len(pairs) < 2:
+            parser.error("Pass --phrases or --rec with at least two phrase samples.")
+        labels = sorted({label for label, _ in pairs})
+        flat, targets = encode(pairs, labels)
+        net, accuracy, validation = _fit(
+            flat.reshape(-1, T, D), targets, len(labels), args.epochs
+        )
+        LOGGER.info(
+            "phrases GRU: %d classes %s, val acc %.3f (random split: test live!)",
+            len(labels),
+            labels,
+            accuracy,
+        )
+        _export(net, labels, validation, args.out)
+    except (OSError, ValueError, RuntimeError, KeyError, TypeError) as error:
+        parser.error(str(error))
+
+
+if __name__ == "__main__":
+    main()

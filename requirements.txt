@@ -1,4 +1,3 @@
-# Python 3.12. These packages support the optional model tools.
 mediapipe==1.2.3
 numpy==2.5.4
 onnx==1.23.2

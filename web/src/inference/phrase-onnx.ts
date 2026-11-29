@@ -1,14 +1,19 @@
 import * as ort from "onnxruntime-web/wasm";
+import wasmUrl from "onnxruntime-web/ort-wasm-simd-threaded.wasm?url";
 import { Pred, fromLogits } from "./mlp";
 
-ort.env.wasm.wasmPaths = "/ort/"; // files copied by `npm run setup`
+ort.env.wasm.wasmPaths = { wasm: new URL(wasmUrl, window.location.origin).href };
 ort.env.wasm.numThreads = 1;      // avoids needing cross-origin isolation
 
-export interface OnnxModel { session: ort.InferenceSession; labels: string[] }
+interface OnnxModel { session: ort.InferenceSession; labels: string[] }
 
 export async function loadOnnx(modelUrl: string, labelsUrl: string): Promise<OnnxModel | null> {
   try {
-    const labels = (await (await fetch(labelsUrl)).json()) as string[];
+    const response = await fetch(labelsUrl);
+    if (!response.ok) return null;
+    const labels: unknown = await response.json();
+    if (!Array.isArray(labels) || !labels.length ||
+        !labels.every((label: unknown) => typeof label === "string" && label.trim())) return null;
     const session = await ort.InferenceSession.create(modelUrl, { executionProviders: ["wasm"] });
     return { session, labels };
   } catch { return null; }   // missing files (dev server returns index.html) end up here

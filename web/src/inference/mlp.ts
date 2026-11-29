@@ -2,8 +2,32 @@ export interface Layer { nin: number; nout: number; W: number[]; b: number[] }
 export interface Model { labels: string[]; layers: Layer[] }
 export interface Pred { label: string; conf: number; top: { label: string; p: number }[] }
 
-export async function loadModel(url: string): Promise<Model | null> {
-  try { const r = await fetch(url); return r.ok ? ((await r.json()) as Model) : null; } catch { return null; }
+export async function loadModel(url: string, inputSize: number): Promise<Model | null> {
+  try {
+    const response = await fetch(url);
+    if (!response.ok) return null;
+    const data: unknown = await response.json();
+    if (!data || typeof data !== "object" || !("labels" in data) || !("layers" in data)) return null;
+    const { labels, layers } = data;
+    if (!Array.isArray(labels) || !labels.length ||
+        !labels.every((label: unknown) => typeof label === "string" && label.trim()) ||
+        !Array.isArray(layers) || !layers.length) return null;
+    let width = inputSize;
+    const validatedLayers: Layer[] = [];
+    for (const layer of layers as unknown[]) {
+      if (!layer || typeof layer !== "object" || !("nin" in layer) || !("nout" in layer) ||
+          !("W" in layer) || !("b" in layer)) return null;
+      const { nin, nout, W, b } = layer;
+      if (nin !== width || typeof nout !== "number" || !Number.isSafeInteger(nout) || nout < 1 ||
+          !Array.isArray(W) || W.length !== width * nout || !W.every(Number.isFinite) ||
+          !Array.isArray(b) || b.length !== nout || !b.every(Number.isFinite)) return null;
+      validatedLayers.push({ nin, nout, W, b });
+      width = nout;
+    }
+    return width === labels.length ? { labels, layers: validatedLayers } : null;
+  } catch {
+    return null;
+  }
 }
 
 export function predict(m: Model, x: ArrayLike<number>): Pred {

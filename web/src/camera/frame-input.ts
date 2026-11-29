@@ -31,10 +31,8 @@ export class CameraInput {
     this.meter.height = 24;
   }
 
-  get lightingHint() {
-    if (!this.enabled || this.gain === 1 || this.luma === null) return "";
-    if (this.luma < 18) return "Very dark. Add light in front of your hands.";
-    return "Low-light assist active";
+  get needsMoreLight() {
+    return this.enabled && this.luma !== null && this.luma < 18;
   }
 
   setEnabled(enabled: boolean) {

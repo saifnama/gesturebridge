@@ -4,7 +4,7 @@ export type StreamFrame = { time: number; features: Float32Array };
 export const STREAM_INTERVAL_MS = 1000 / 15;
 export const STREAM_WINDOW = 32;
 export const STREAM_CONTEXT = 4;
-export const FACE_POINTS = [33, 133, 159, 145, 362, 263, 386, 374, 70, 105, 300, 334, 1, 61, 291, 13, 14, 152, 234, 454];
+const FACE_POINTS = [33, 133, 159, 145, 362, 263, 386, 374, 70, 105, 300, 334, 1, 61, 291, 13, 14, 152, 234, 454];
 export const STREAM_FEATURES = (33 + 21 + 21 + FACE_POINTS.length) * 4;
 
 export function streamFrame(body: Point[], left: Point[], right: Point[], face: Point[], time: number): StreamFrame | null {
